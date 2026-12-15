@@ -1,0 +1,15 @@
+backend/.env
+backend/.venv/
+__pycache__/
+.pytest_cache/
+frontend/node_modules/
+frontend/dist/
+models/*
+!models/README.md
+runtime/
+logs/
+*.log
+voices/*.onnx
+voices/*.onnx.json
+backend/storage/
+!models/presets.ini

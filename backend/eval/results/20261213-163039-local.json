@@ -1,0 +1,253 @@
+{
+  "model": "local",
+  "score": 0.21428571428571427,
+  "passed": 3,
+  "total": 14,
+  "median_seconds": 6.128001699995366,
+  "results": [
+    {
+      "id": "cmd-state-water",
+      "role": "student",
+      "subject": "Command words",
+      "q": "State two uses of water to plants.",
+      "all": [
+        [
+          "photosynthesis",
+          "transport",
+          "support",
+          "turgid",
+          "turgor",
+          "cool",
+          "dissolve",
+          "solvent",
+          "nutrients",
+          "minerals"
+        ]
+      ],
+      "max_words": 45,
+      "passed": 0,
+      "runs": [
+        {
+          "ok": false,
+          "problems": [
+            "missing: photosynthesis / transport / support / turgid / turgor / cool / dissolve / solvent / nutrients / minerals",
+            "too long for the command word: 47 words (max 45)"
+          ],
+          "answer": "Two uses of water to plants are:\n1. Plants use water to grow and stay healthy. It helps them make food and gives them energy.\n2. Water helps plants stay hydrated, which means they have enough water to survive. Without water, plants would dry up and die.",
+          "seconds": 4.6
+        },
+        {
+          "ok": false,
+          "problems": [
+            "too long for the command word: 106 words (max 45)"
+          ],
+          "answer": "Water is used by plants in two main ways:\n\n1. **Transpiration**: This is when water evaporates from the leaves of the plant. It's like when you sweat, but instead of sweat being water, it's water that's leaving the plant. This process helps the plant cool down and also provides water for the roots.\n\n2. **Soil Moisture**: Water also helps the plant's roots absorb nutrients from the soil. It's like how you need water to drink to get the nutrients your body needs to grow strong. The roots of the plant take in water and nutrients from the soil, which helps the plant grow big and strong.",
+          "seconds": 5.6
+        }
+      ]
+    },
+    {
+      "id": "cmd-name-organ",
+      "role": "student",
+      "subject": "Command words",
+      "q": "Name the organ that pumps blood around the body.",
+      "all": [
+        [
+          "heart"
+        ]
+      ],
+      "max_words": 20,
+      "passed": 2,
+      "runs": [
+        {
+          "ok": true,
+          "problems": [],
+          "answer": "The organ that pumps blood around the body is the heart.",
+          "seconds": 1.4
+        },
+        {
+          "ok": true,
+          "problems": [],
+          "answer": "The organ that pumps blood around the body is the heart.",
+          "seconds": 1.1
+        }
+      ]
+    },
+    {
+      "id": "cmd-list-soils",
+      "role": "student",
+      "subject": "Command words",
+      "q": "List three types of soil.",
+      "all": [
+        [
+          "sand"
+        ],
+        [
+          "clay"
+        ],
+        [
+          "loam",
+          "silt"
+        ]
+      ],
+      "max_words": 30,
+      "passed": 0,
+      "runs": [
+        {
+          "ok": false,
+          "problems": [
+            "too long for the command word: 86 words (max 30)"
+          ],
+          "answer": "Three types of soil are:\n\n1. **Clay soil** - This is very fine and sticky, like when you mix flour with water.\n2. **Sandy soil** - This is very fine and dry, like when you mix flour with water and then let it dry.\n3. **Loamy soil** - This is a mix of all three types, with some clay, some sand, and some loam (a mixture of the other two). It's good for growing plants because it has the right balance of nutrients and water retention.",
+          "seconds": 6.2
+        },
+        {
+          "ok": false,
+          "problems": [
+            "too long for the command word: 111 words (max 30)"
+          ],
+          "answer": "Three types of soil are:\n\n1. **Clay Soil**: This type of soil is very fine and sticky. It can be hard to work with and often has a high water content. In Uganda, clay soil is common in areas near rivers and lakes.\n\n2. **Sandy Soil**: This soil is made up of large, broken-up particles. It is light and drains easily. Sandy soil is often found in areas with a lot of rainfall.\n\n3. **Loamy Soil**: This soil is a mix of sand, clay, and silt. It is good for growing plants because it has a good balance of water and air. Loamy soil is common in most parts of Uganda.",
+          "seconds": 7.3
+        }
+      ]
+    },
+    {
+      "id": "cmd-define",
+      "role": "student",
+      "subject": "Command words",
+      "q": "Define a limiting factor.",
+      "all": [
+        [
+          "short supply",
+          "limits",
+          "limit",
+          "slows",
+          "restricts"
+        ]
+      ],
+      "max_words": 60,
+      "passed": 0,
+      "runs": [
+        {
+          "ok": false,
+          "problems": [
+            "too long for the command word: 95 words (max 60)"
+          ],
+          "answer": "A limiting factor is something that restricts or limits the amount of a resource that an organism or system can use. It's like when you're building a tower with blocks, and the number of blocks you have is limited. If you run out of blocks, you can't build as high a tower. In nature, a limiting factor could be water, sunlight, or space, which are essential for plants to grow. If there's not enough of these factors, the plants can't grow as big or as many as they could if there were more of them.",
+          "seconds": 6.1
+        },
+        {
+          "ok": false,
+          "problems": [
+            "too long for the command word: 93 words (max 60)"
+          ],
+          "answer": "A limiting factor is something that restricts or limits the amount of something else in an ecosystem or system. It's like when you're building a tower with blocks, and the number of blocks you have is limited by the height of the tower you can build. In nature, a limiting factor could be a lack of water, sunlight, or space, which would limit the growth of plants or animals. For example, if there's not enough food in an ecosystem, that would be a limiting factor for the animals that depend on that food.",
+          "seconds": 5.8
+        }
+      ]
+    },
+    {
+      "id": "cmd-explain",
+      "role": "student",
+      "subject": "Command words",
+      "q": "Explain why a leaf tested with iodine turns blue-black after being in sunlight.",
+      "all": [
+        [
+          "starch"
+        ],
+        [
+          "photosynthesis",
+          "glucose"
+        ]
+      ],
+      "min_words": 30,
+      "passed": 0,
+      "runs": [
+        {
+          "ok": false,
+          "problems": [
+            "missing: photosynthesis / glucose"
+          ],
+          "answer": "When a leaf is exposed to sunlight, it absorbs the energy from the sun. This energy causes the leaf to produce a chemical called starch. Starch is a type of sugar that plants make to store energy. \n\nWhen iodine is applied to the leaf, it reacts with the starch to form a new compound called iodine-starch. This compound turns the leaf blue-black. \n\nSo, the blue-black color of the leaf after iodine testing is because the leaf has produced starch and iodine-starch has formed, which is a reaction to the sunlight energy absorbed.",
+          "seconds": 6.3
+        },
+        {
+          "ok": false,
+          "problems": [
+            "missing: starch"
+          ],
+          "answer": "When a leaf is exposed to sunlight, it undergoes a process called photosynthesis. During photosynthesis, the leaf uses sunlight to convert carbon dioxide and water into glucose and oxygen. This process happens in the leaf's cells, specifically in the chloroplasts.\n\nThe chloroplasts contain a green pigment called chlorophyll, which gives leaves their green color. However, when the leaf is exposed to sunlight, the chlorophyll molecules become excited and start to absorb light energy.\n\nOne of the colors that chlorophyll can absorb is blue light. When the leaf absorbs blue light, it triggers a chemical reaction within the chloroplasts. This reaction causes the leaf to release a substance called iodine. Iodine is a clear, colorless liquid that turns blue-black when it comes into contact with certain chemicals.\n\nThe blue-black color of the leaf is a result of the interaction between the excited chlorophyll molecules and the iodine. This is why a leaf tested with iodine turns blue-black after being in sunlight.",
+          "seconds": 10.4
+        }
+      ]
+    },
+    {
+      "id": "cmd-calculate",
+      "role": "student",
+      "subject": "Command words",
+      "q": "Calculate the average speed of a bus that travels 150 km in 3 hours.",
+      "all": [
+        [
+          "50"
+        ],
+        [
+          "km/h",
+          "kilometres per hour",
+          "kilometers per hour",
+          "km per hour"
+        ],
+        [
+          "answer"
+        ]
+      ],
+      "passed": 0,
+      "runs": [
+        {
+          "ok": false,
+          "problems": [
+            "missing: answer"
+          ],
+          "answer": "To calculate the average speed, we use the formula:\n\n\\[\n\\text{Average speed} = \\frac{\\text{Total distance}}{\\text{Total time}}\n\\]\n\nGiven:\n- Total distance = 150 km\n- Total time = 3 hours\n\nPlugging in the values:\n\n\\[\n\\text{Average speed} = \\frac{150 \\text{ km}}{3 \\text{ hours}} = 50 \\text{ km/h}\n\\]\n\nSo, the average speed of the bus is 50 kilometers per hour.",
+          "seconds": 6.4
+        },
+        {
+          "ok": false,
+          "problems": [
+            "missing: answer"
+          ],
+          "answer": "To calculate the average speed, we use the formula:\n\n\\[\n\\text{Average speed} = \\frac{\\text{Total distance}}{\\text{Total time}}\n\\]\n\nGiven that the bus travels 150 km in 3 hours, we can plug these values into the formula:\n\n\\[\n\\text{Average speed} = \\frac{150 \\text{ km}}{3 \\text{ hours}}\n\\]\n\nNow, let's perform the calculation:\n\n\\[\n\\text{Average speed} = 50 \\text{ km/h}\n\\]\n\nSo, the average speed of the bus is 50 kilometers per hour.",
+          "seconds": 6.9
+        }
+      ]
+    },
+    {
+      "id": "cmd-compare",
+      "role": "student",
+      "subject": "Command words",
+      "q": "Distinguish between speed and velocity.",
+      "all": [
+        [
+          "direction"
+        ]
+      ],
+      "max_words": 160,
+      "passed": 1,
+      "runs": [
+        {
+          "ok": true,
+          "problems": [],
+          "answer": "Speed is how fast something is moving, like how fast a car is going. Velocity is how fast something is moving and in which direction, like how fast a car is going and in which direction it's going.",
+          "seconds": 2.8
+        },
+        {
+          "ok": false,
+          "problems": [
+            "too long for the command word: 190 words (max 160)"
+          ],
+          "answer": "Speed and velocity are both measures of how fast something moves, but they have a key difference: speed is the rate at which an object moves, while velocity is the rate at which an object moves in a specific direction.\n\n**Example:**\nImagine you are running on a track. If you run 100 meters in 20 seconds, your speed is 5 meters per second (m/s). However, if you run 100 meters in 20 seconds but in the opposite direction, your speed remains 5 m/s, but your velocity is -5 m/s because you are moving in the opposite direction.\n\n**Speed vs. Velocity Table:**\n| **Speed** | **Velocity** |\n|-----------|---------------|\n| Rate of | Rate of |\n| movement | movement in |\n| distance | direction |\n| measured | measured |\n\n**Explanation:**\n- **Speed** is the distance traveled per unit of time. It's like asking how fast you are moving.\n- **Velocity** is the speed in a specific direction. It's like asking how fast you are moving, but also in which direction you are moving.\n\n**Summary:**\nSpeed is a scalar quantity (no direction), while velocity is a vector quantity (has direction).",
+          "seconds": 14.4
+        }
+      ]
+    }
+  ]
+}
