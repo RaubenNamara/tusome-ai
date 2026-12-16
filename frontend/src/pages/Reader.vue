@@ -373,7 +373,7 @@ onBeforeUnmount(() => {
           <div v-if="lessonStep.status === 'error'" class="error">
             Could not prepare this part. <button class="link" @click="retry">Try again</button>
           </div>
-          <div v-else-if="!lessonStep.explanation" class="typing"><span></span><span></span><span></span></div>
+          <div v-else-if="!lessonStep.explanation" class="typing-row"><span class="thinking">Thinking</span><div class="typing"><span></span><span></span><span></span></div></div>
           <LiveText v-else-if="lessonSpeaking" :live="live" :text="lessonStep.explanation" />
           <div v-else v-html="formatAnswer(lessonStep.explanation)"></div>
           <p v-if="lessonSpeaking && live.state.waiting && !live.state.paused && lessonStep.explanation" class="voice-wait"><span class="spinner"></span>Voice is catching up...</p>
@@ -421,7 +421,7 @@ onBeforeUnmount(() => {
       <div v-for="(m, i) in lesson.followUps" :key="`f${i}`" class="tmsg" :class="m.sender">
         <div v-if="m.sender === 'user'" class="bubble">{{ m.content }}</div>
         <div v-else class="answer">
-          <div v-if="!m.content" class="typing"><span></span><span></span><span></span></div>
+          <div v-if="!m.content" class="typing-row"><span class="thinking">Thinking</span><div class="typing"><span></span><span></span><span></span></div></div>
           <SpokenText v-else-if="player.state.owner === `lf-${i}` && player.state.sentences.length" :player="player" />
           <div v-else v-html="formatAnswer(m.content)"></div>
           <template v-if="m.id > 0">
@@ -467,7 +467,7 @@ onBeforeUnmount(() => {
       <div v-for="(m, i) in thread" :key="i" class="tmsg" :class="m.sender">
         <div v-if="m.sender === 'user'" class="bubble">{{ m.content }}</div>
         <div v-else class="answer">
-          <div v-if="!m.content" class="typing"><span></span><span></span><span></span></div>
+          <div v-if="!m.content" class="typing-row"><span class="thinking">Thinking</span><div class="typing"><span></span><span></span><span></span></div></div>
           <LiveText v-else-if="live.state.owner === `t-${i}`" :live="live" :text="m.content" />
           <SpokenText v-else-if="player.state.owner === `m-${i}` && player.state.sentences.length" :player="player" />
           <div v-else v-html="formatAnswer(m.content)"></div>

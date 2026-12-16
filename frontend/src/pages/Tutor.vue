@@ -42,6 +42,17 @@ const SPEAK_KEY = 'tusome_ai_speak_live'
 const speakLive = ref(localStorage.getItem(SPEAK_KEY) !== '0')
 let abort: AbortController | null = null
 
+// Listen: reads the words on the page aloud, as they are, without explaining them.
+const PAGE_OWNER = 'tp-page'
+const pageMine = computed(() => player.state.owner === PAGE_OWNER)
+function listenPage() {
+  const text = current.value?.selection ?? ''
+  if (!text) return
+  if (pageMine.value && player.state.playing) { player.pause(); return }
+  live.stop() // one voice at a time: the explanation stops talking while the page is read
+  player.play(PAGE_OWNER, text)
+}
+
 const LABEL: Record<Mode, string> = {
   explain: 'Explain', simpler: 'Explain more simply', example: 'Give examples of', quiz: 'Quiz me on', teach: 'How do I teach', wholepage: 'Explain the page',
 }
@@ -270,6 +281,31 @@ onBeforeUnmount(() => {
       </span>
       <span class="tp-source-title">{{ current.meta.title || 'Untitled' }}</span>
       <span v-if="current.meta.page" class="tp-page">Page {{ current.meta.page }}</span>
+      <button
+        v-if="current.selection && !reading"
+        class="tp-listen"
+        :class="{ on: pageMine && player.state.playing }"
+        :disabled="pageMine && player.state.loading"
+        :title="pageMine && player.state.playing ? 'Pause reading the page' : 'Listen: read the words on this page aloud'"
+        @click="listenPage"
+      >
+        <svg v-if="pageMine && player.state.playing" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z" /></svg>
+        <svg v-else viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z" /><path d="M15.5 8.5a5 5 0 010 7" /></svg>
+        {{ pageMine && player.state.loading ? 'Preparing...' : pageMine && player.state.playing ? 'Pause' : pageMine && player.state.sentences.length ? 'Resume' : 'Listen' }}
+      </button>
+    </div>
+    <!-- Reading the page aloud: the words light up as they are read -->
+    <div v-if="current && pageMine && player.state.sentences.length" class="tp-pageread">
+      <div class="tp-pageread-head">
+        <span>Reading this page aloud</span>
+        <button class="tp-vbtn" title="Replay sentence" @click="player.replaySentence()">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 103-6.7L3 8" /><path d="M3 3v5h5" /></svg>
+        </button>
+        <button class="tp-vbtn" title="Stop" @click="player.stop()">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
+        </button>
+      </div>
+      <div class="tp-pageread-text"><SpokenText :player="player" /></div>
     </div>
 
     <!-- Voice: now speaking -->

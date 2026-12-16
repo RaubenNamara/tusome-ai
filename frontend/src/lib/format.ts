@@ -78,7 +78,8 @@ export function formatAnswer(text: string): string {
   const codeBlock = (lines: string[]) =>
     `<div class="code-block"><button type="button" class="copy-code">Copy</button><pre><code>${lines.join('\n')}</code></pre></div>`
 
-  const cells = (l: string) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => inline(c.trim()))
+  // A line break inside a cell (a scheme's list of methods) is written <br>: the only tag let through.
+  const cells = (l: string) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => inline(c.trim()).replace(/&lt;br\s*\/?&gt;/g, '<br>'))
   const isSep = (l: string) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l)
 
   for (let n = 0; n < lines.length; n++) {

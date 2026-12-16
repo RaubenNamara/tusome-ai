@@ -17,6 +17,7 @@ word when the question is asked the same way, so it cannot be reworded wrongly.
 from __future__ import annotations
 
 import io
+import logging
 import math
 import re
 import shutil
@@ -31,6 +32,8 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from ..config import BACKEND_DIR, get_settings
+
+log = logging.getLogger(__name__)
 from ..models import KnowledgeChunk, KnowledgeDoc, Role, TaughtAnswer, TrainingRun, User, utcnow
 from .school_info import _terms
 
@@ -637,7 +640,10 @@ def train(run_id: int, batch: int = 16) -> None:
         except EmbedUnavailable as e:
             db.rollback()
             run = db.get(TrainingRun, run_id)
-            run.state, run.error = "failed", f"The search model is not running ({str(e)[:200]})"
+            # a short message people can act on; the technical detail goes to the API log
+            log.warning("training run %s: search model failed: %s", run_id, e)
+            run.state, run.error = "failed", ("The search model did not answer. Check that Tusome AI's models "
+                                               "are running (start.ps1), then press Train again.")
         except Exception as e:  # noqa: BLE001  (saved on the run, shown on the dashboard)
             db.rollback()
             run = db.get(TrainingRun, run_id)

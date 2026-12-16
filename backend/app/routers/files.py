@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..ai import ncdc
+from ..ai import ncdc, spelling
 from ..config import BACKEND_DIR
 from ..db import get_db, new_session
 from ..llm import ChatMessage, LLMUnavailable, get_llm
@@ -195,7 +195,8 @@ async def create(body: CreateIn, user: User = Depends(current_user)):
     tpl = TEMPLATES.get(body.template)
     if tpl is None or (tpl["staff"] and user.role not in STAFF):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Unknown template")
-    plan = body.template if body.template in NCDC_TEMPLATES else ncdc.wants(body.prompt)
+    read = spelling.fix(None, body.prompt)  # "scheem of work for ict si" read as meant
+    plan = body.template if body.template in NCDC_TEMPLATES else ncdc.wants(read)
     if plan and user.role not in STAFF:
         # Lesson plans and schemes of work are for staff, whichever template is chosen.
         raise HTTPException(status.HTTP_403_FORBIDDEN, ncdc.refusal(user, plan))
@@ -208,7 +209,7 @@ async def create(body: CreateIn, user: User = Depends(current_user)):
 
         if not imagegen.available():
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Picture generation is not installed on this server")
-    user_id, request = user.id, body.prompt.strip()
+    user_id, request = user.id, (read if ncdc_kind else body.prompt).strip()
     llm = get_llm()
 
     async def events():

@@ -2,8 +2,10 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, clearSession, embedded, setEmbedded, setSession, type User } from '../lib/api'
+import { tellParent } from '../lib/parent'
 
-// Arrives from Tusome with a signed one-use pass in the address (#t=...).
+// Arrives from Tusome with a signed one-use pass in the address (#t=...). Nothing is shown while it
+// signs in (Tusome shows its own "Opening..." until the assistant is ready); only a problem is.
 const router = useRouter()
 const error = ref('')
 const tusomeUrl = ref<string | null>(null)
@@ -36,6 +38,7 @@ onMounted(async () => {
   const token = params.get('t')
   if (problem || !token) {
     error.value = MESSAGES[problem ?? ''] ?? 'This sign-in link is not complete. Open Tusome AI from Tusome again.'
+    tellParent('ready')
     return
   }
   try {
@@ -46,22 +49,18 @@ onMounted(async () => {
     router.replace(embedded.to === 'tutor' ? '/tutor' : toDashboard ? '/admin' : '/')
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Could not sign in with Tusome'
+    tellParent('ready')
   }
 })
 </script>
 
 <template>
   <div class="login-page">
-    <div class="card login-card">
+    <div v-if="error" class="card login-card">
       <div class="brand big">Tusome <span>AI</span></div>
-      <template v-if="!error">
-        <p class="status-line"><span class="spinner"></span>Signing you in with your Tusome account...</p>
-      </template>
-      <template v-else>
-        <p class="error">{{ error }}</p>
-        <a v-if="loginUrl" class="primary-link" :href="loginUrl" target="_top">Sign in to Tusome</a>
-        <a v-if="tusomeUrl && !embedded.on" class="muted small" :href="tusomeUrl">I have signed in, try again</a>
-      </template>
+      <p class="error">{{ error }}</p>
+      <a v-if="loginUrl" class="primary-link" :href="loginUrl" target="_top">Sign in to Tusome</a>
+      <a v-if="tusomeUrl && !embedded.on" class="muted small" :href="tusomeUrl">I have signed in, try again</a>
     </div>
   </div>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BackLink from '../components/BackLink.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, auth, isStaff, streamPost } from '../lib/api'
 import { downloadFile, FORMAT_LABEL, imageUrl, type MadeFile } from '../lib/files'
@@ -114,6 +115,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page create-page">
+    <BackLink />
     <div class="page-head">
       <div>
         <h1>Create</h1>

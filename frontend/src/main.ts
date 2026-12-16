@@ -1,4 +1,5 @@
 import { createApp } from 'vue'
+import { installNoPaste } from './lib/noPaste'
 import { createRouter, createWebHistory } from 'vue-router'
 import App from './App.vue'
 import { auth, loadMe } from './lib/api'
@@ -13,8 +14,9 @@ const router = createRouter({
     { path: '/sso', component: () => import('./pages/Sso.vue'), meta: { public: true } },
     { path: '/', component: () => import('./pages/Chat.vue') },
     { path: '/c/:id', component: () => import('./pages/Chat.vue') },
-    { path: '/notes', component: () => import('./pages/Notes.vue') },
-    { path: '/notes/:id', component: () => import('./pages/Reader.vue') },
+    // Notes was removed from Tusome AI: old links go to the chat.
+    { path: '/notes', redirect: '/' },
+    { path: '/notes/:id', redirect: '/' },
     { path: '/tutor', component: () => import('./pages/Tutor.vue') },
     { path: '/create', component: () => import('./pages/Create.vue') },
     { path: '/files', component: () => import('./pages/MyFiles.vue') },
@@ -36,4 +38,5 @@ router.beforeEach(async (to) => {
 })
 
 initTheme()
+installNoPaste()
 createApp(App).use(router).mount('#app')

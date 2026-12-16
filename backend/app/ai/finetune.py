@@ -42,6 +42,8 @@ from ..config import BACKEND_DIR, get_settings
 from ..models import (AiModel, FinetuneExample, FinetuneRun, KnowledgeChunk, KnowledgeDoc, SchoolFact,
                       TaughtAnswer, User, utcnow)
 
+from . import spelling
+
 log = logging.getLogger(__name__)
 
 ROOT = BACKEND_DIR.parent
@@ -230,7 +232,15 @@ def start_training(db: Session, user: User | None, base: str = "swift", epochs: 
     job.mkdir(parents=True, exist_ok=True)
     sysmsg = system_prompt()
     data = [{"system": sysmsg, "question": r.question, "answer": r.answer} for r in rows]
-    random.Random(run.id).shuffle(data)
+    # About half the questions again with a slip of the fingers ("phyiscs", "scheem"), same answer, so
+    # the trained model also reads questions typed in a hurry.
+    rng = random.Random(run.id)
+    for r in rows:
+        if rng.random() < 0.5:
+            bad = spelling.typo(r.question, rng)
+            if bad != r.question:
+                data.append({"system": sysmsg, "question": bad, "answer": r.answer})
+    rng.shuffle(data)
     (job / "data.jsonl").write_text("\n".join(json.dumps(d, ensure_ascii=False) for d in data), encoding="utf-8")
     out = f"models/trained/tusome-{base}-trained-{run.id}.gguf"
     (job / "job.json").write_text(json.dumps({
@@ -328,6 +338,14 @@ def _point(db: Session, key: str, trained: bool) -> None:
         m.model, m.base_url = f"tusome-{key}", None
 
 
+def llama_server():
+    """The llama-server program: runtime/llama.cpp/llama-server.exe on Windows, llama-server elsewhere
+    (on the server it is a link to the build made there)."""
+    import os
+
+    return ROOT / "runtime" / "llama.cpp" / ("llama-server.exe" if os.name == "nt" else "llama-server")
+
+
 def serve(key: str, out_file: str) -> None:
     """Starts (or restarts) the model server for a model choice's trained version."""
     with _lock:
@@ -336,7 +354,7 @@ def serve(key: str, out_file: str) -> None:
             if old_file == out_file:
                 return
             _end(old)
-        exe = ROOT / "runtime" / "llama.cpp" / "llama-server.exe"
+        exe = llama_server()
         if not exe.exists():
             log.warning("llama-server not found, the trained model is not served")
             return

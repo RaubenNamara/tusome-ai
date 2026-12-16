@@ -20,7 +20,7 @@ from ..config import get_settings
 from ..models import SchoolFact
 from . import school_info
 
-SOURCE = "\n\n*From the school's staff page (stmark.sc.ug/staff).*"
+SOURCE = ""  # no "From the school's staff page" line under each answer (asked 2026-12-16)
 
 # Every way a subject is written in a question.
 SUBJECT_WORDS = {
@@ -210,15 +210,46 @@ def _role_answer(data: dict, text: str) -> str | None:
     return None
 
 
+# "Who owns the school?", "who are the directors?", "the proprietor": the school's directors, from the
+# website's Board Members page. "Director of studies" (the DOS) is a staff post, answered further down.
+_OWNERS = re.compile(r"\bwho\s+(owns?|owens?)\b|\bown(er|ers|ership)\b|\bproprietors?\b|\bdirectors?\b", re.I)
+_NOT_OWNERS = re.compile(r"\bdos\b|\bstud(y|ies)\b|\bmusic\b|\bsports?\b|\bgames\b", re.I)
+
+
+def _directors(db: Session) -> list[str]:
+    rows = db.scalars(select(SchoolFact).where(SchoolFact.kind == "board")).all()
+    return [r.title for r in rows if re.search(r":\s*Director\b", r.text)]
+
+
+def _owners_answer(db: Session, text: str) -> str | None:
+    if not _OWNERS.search(text) or _NOT_OWNERS.search(text):
+        return None
+    names = _directors(db)
+    if not names:
+        return None
+    school = _school()
+    rows = "\n".join(f"- **{n}** (Director)" for n in names)
+    if re.search(r"\bow(n|en)|proprietor", text, re.I):
+        return f"{school} is owned by its directors:\n{rows}"
+    return f"The directors of {school} are:\n{rows}"
+
+
 def _list(title: str, rows: list[str]) -> str:
     return f"{title}\n" + "\n".join(f"- {r}" for r in rows)
 
 
 def answer(db: Session, question: str, previous: list[str] | None = None) -> str | None:
     """The answer to a question about who works at the school, or None to let the model answer."""
+    if re.search(r"(?i)\b(my name is|i am|i'm|call me|this is)\s+[a-z]", question):
+        return None  # someone saying who they are is not asking about that person
     text = question.strip()
-    if not text or _PRIVATE.search(text) or (_LESSON.match(text) and not _STAFF_WORD.search(text)):
+    # The school's own name is not a question about learners' marks.
+    plain = re.sub(r"\bst\.?\s*mark'?s\b", "the school", text, flags=re.I)
+    if not text or _PRIVATE.search(plain) or (_LESSON.match(text) and not _STAFF_WORD.search(text)):
         return None
+    owners = _owners_answer(db, text)
+    if owners:
+        return owners
     data = load(db)
     if not data:
         return None

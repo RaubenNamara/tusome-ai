@@ -21,6 +21,8 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..models import CurriculumTopic, Role, User
+from . import plan_layout
+from .plan_layout import METHODS, RESOURCES  # noqa: F401  (the school's defaults)
 
 STAFF = {Role.teacher.value, Role.hod.value, Role.admin.value}
 
@@ -85,15 +87,65 @@ SUBJECTS = [
 ]
 
 _MAKE = r"(make|write|prepare|generate|create|draft|design|develop|produce|plan|give|send|need|want|help me|do)"
-_PLAN = r"(lesson[\s-]*plans?|schemes?[\s-]*of[\s-]*works?)"
+# Spelt the way people type them too: "scheem of work", "sheme of works", "lession plan", "lesson pln".
+_SCHEME = r"s(?:c?h|k)e+m(?:e|es|s)?[\s-]*(?:of|0f|for)?[\s-]*w[ou]rks?"
+_LESSON = r"less?i?o+n+s?[\s-]*pl[ae]?a?ns?"
+_PLAN = rf"({_LESSON}|{_SCHEME})"
 PLAN_REQUEST = re.compile(rf"\b{_MAKE}\b.{{0,60}}\b{_PLAN}\b|\b{_PLAN}\b.{{0,40}}\b(for|on|about)\b", re.I)
 
 
+_BARE = re.compile(r"^\W*(?:please\W+)?(?:generate|make|create|prepare|write|draft)\s+(?:(?:one|it|me)\s+)?(?:for|on)\b", re.I)
+
+
 def wants(text: str) -> str | None:
-    """'lesson_plan' or 'scheme_of_work' when the text asks for one to be made."""
+    """'lesson_plan' or 'scheme_of_work' when the text asks for one to be made. 'generate for
+    physics s.2' (nothing else named) is a lesson plan: that is what teachers make for a class."""
     if not PLAN_REQUEST.search(text):
+        if _BARE.search(text) and (read_request(text).subject or read_request(text).class_level):
+            return "lesson_plan"
         return None
-    return "scheme_of_work" if re.search(r"schemes?[\s-]*of[\s-]*works?", text, re.I) else "lesson_plan"
+    return "scheme_of_work" if re.search(_SCHEME, text, re.I) else "lesson_plan"
+
+
+_AGAIN = re.compile(rf"^\W*(?:ok\W+|okay\W+|now\W+|please\W+|and\W+|then\W+)*(?:{_MAKE}|another|same|again|for|in|on|my name)\b", re.I)
+# A change to the plan just made: "i mean number of pupils are 40", "make it week 5", "60 minutes".
+_CHANGE = re.compile(r"\b(i mean|change|instead|make it|put|pupils|learners|students|boys|girls|week\s*\d|"
+                     r"\d+\s*(minutes|mins|periods)|date|time|term\s*\w+|topics?|more|fewer|less)\b", re.I)
+_QUESTION = re.compile(r"^\W*(what|why|how|who|when|where|which|explain|is|are|can you explain)\b", re.I)
+
+
+def plan_kind(answer: str | None) -> str | None:
+    """The kind of plan an answer is, by its title line (after any note such as "Saved for your ...")."""
+    m = re.search(r"(?m)^#\s.*?(SCHEME OF WORK|LESSON PLAN)", (answer or "")[:1500].upper())
+    return None if not m else "scheme_of_work" if m.group(1) == "SCHEME OF WORK" else "lesson_plan"
+
+
+def follow_up(text: str, last_answer: str | None) -> str | None:
+    """'generate for physics s.2, my name is ...' right after a plan: another plan of the same
+    kind, not a question about that name. A real question ('what is a competency?') is not."""
+    if not last_answer or _QUESTION.search(text):
+        return None
+    kind = plan_kind(last_answer)
+    if kind and (_AGAIN.search(text) or read_request(text).subject or read_request(text).class_level
+                 or teacher_name(text) or _CHANGE.search(text)):
+        return kind
+    return None
+
+
+_NAME = re.compile(r"\b(?:my name is|i am|i'm|teacher(?:'s)?(?: name)?\s*(?:is|:)|name\s*:)\s+"
+                   r"([A-Za-z][A-Za-z'.-]+(?:\s+(?!and\b|for\b|in\b|on\b|of\b|class\b|teaching\b|the\b)[A-Za-z][A-Za-z'.-]+){0,3})", re.I)
+
+
+def teacher_name(text: str) -> str:
+    """The name the person gives for the Teacher box ('my name is Namara Rauben'): anyone can
+    make a plan for someone else, so it is used in place of the account's name."""
+    m = _NAME.search(text)
+    if not m:
+        return ""
+    name = m.group(1).strip(" .'-")
+    if name.lower().split()[0] in {"a", "an", "the", "teaching", "making", "preparing", "asking", "not"}:
+        return ""
+    return " ".join(w if w.isupper() and len(w) > 1 else w[:1].upper() + w[1:].lower() for w in name.split())
 
 
 def refusal(user: User, what: str) -> str:
@@ -118,13 +170,25 @@ class Request:
 
 def read_request(text: str) -> Request:
     codes = subject = None
-    for pattern, cs, name in SUBJECTS:
-        if re.search(pattern, text, re.I):
-            codes, subject = cs, name
-            break
+    first = len(text) + 1
+    for pattern, cs, name in SUBJECTS:  # the subject named first wins (a change comes before the old request)
+        m = re.search(pattern, text, re.I)
+        if m and m.start() < first:
+            codes, subject, first = cs, name, m.start()
     cls = re.search(r"\b(?:s(?:enior)?\.?\s?)([1-6])\s?([a-z]{0,2})\b", text, re.I)
     level = f"S.{cls.group(1)}" if cls else None
-    name = f"S.{cls.group(1)}{cls.group(2).upper()}" if cls else None
+    stream = cls.group(2).upper() if cls else ""
+    if stream.lower() in {"on", "of", "in", "at", "to", "is", "it", "an", "as", "by", "or", "me", "my", "we", "be",
+                          "do", "go", "so", "up", "no", "if", "and", "for", "the"}:
+        stream = ""  # "s.2 on light": "on" is a word, not the stream
+    name = f"S.{cls.group(1)}{stream}" if cls else None
+    if level is None:  # "senior one", and Roman numerals: "S.I", "si", "S.IV"
+        words = re.search(r"\bsenior\s+(one|two|three|four|five|six)\b", text, re.I)
+        roman = re.search(r"\bs\.?\s?(vi|iv|v|iii|ii|i)\b", text, re.I)
+        n = (["one", "two", "three", "four", "five", "six"].index(words.group(1).lower()) + 1 if words else
+             {"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5, "vi": 6}[roman.group(1).lower()] if roman else None)
+        if n:
+            level = name = f"S.{n}"
     term = re.search(r"\bterm\s*([1-3]|one|two|three)\b", text, re.I)
     t = {"one": "1", "two": "2", "three": "3"}.get(term.group(1).lower(), term.group(1)) if term else None
     weeks = re.search(r"\b(\d{1,2})\s*(?:teaching\s+)?weeks\b", text, re.I)
@@ -170,8 +234,18 @@ def stage_of(class_level: str | None) -> str:
     return "Advanced Secondary Curriculum" if class_level in ("S.5", "S.6") else "Lower Secondary Curriculum"
 
 
+def stage_short(class_level: str | None) -> str:
+    return "ASC" if class_level in ("S.5", "S.6") else "LSC"
+
+
 def references(level: str | None, subject: str | None) -> str:
     return " ".join(f"NCDC {stage_of(level)} {subject or ''} Syllabus, Learner's Textbook, Teacher's Guide.".split())
+
+
+def lesson_references(level: str | None, subject: str | None) -> str:
+    """As the school writes it: **Lower Secondary Curriculum (LSC) Physics Syllabus**, Learner's Textbook, Teacher's Guide."""
+    syllabus = " ".join(f"{stage_of(level)} ({stage_short(level)}) {subject or ''} Syllabus".split())
+    return f"**{syllabus}**, Learner's Textbook, Teacher's Guide."
 
 
 def school_heading(what: str) -> str:
@@ -229,14 +303,17 @@ def details(request: str) -> dict:
     girls = re.search(r"\b(\d{1,3})\s*girls|\bgirls\s*:?\s*(\d{1,3})", request, re.I)
     if boys or girls:
         out["pupils"] = ", ".join(f"{k}: {m.group(1) or m.group(2)}" for k, m in (("Boys", boys), ("Girls", girls)) if m)
-    elif m := re.search(r"\b(\d{1,3})\s*(?:pupils|learners|students)\b", request, re.I):
-        out["pupils"] = m.group(1)
+    elif m := re.search(r"\b(\d{1,3})\s*(?:pupils|learners|students)\b|\b(?:pupils|learners|students)\s*"
+                        r"(?:are|is|of|:|=)?\s*(\d{1,3})\b", request, re.I):
+        out["pupils"] = m.group(1) or m.group(2)
     return out
 
 
 def split_minutes(asked: list[int], total: int) -> list[int]:
     """Phase times that add up to the lesson's duration, in whole 5 minutes where possible."""
     asked = [max(1, int(m or 1)) for m in asked]
+    if not asked:
+        return []
     if sum(asked) == total:
         return asked
     raw = [m * total / sum(asked) for m in asked]
@@ -249,18 +326,36 @@ def split_minutes(asked: list[int], total: int) -> list[int]:
     return out
 
 
+def tidy(text: str, limit: int = 450, most: int = 3, drop: str | None = None) -> str:
+    """One cell of the plan as the school writes it: no sentence twice (a small model repeats
+    itself), at most `most` sentences, none starting with `drop` (the teacher's actions do not
+    belong in the learners' column)."""
+    seen, out = set(), []
+    text = re.sub(r"(?i)(^|(?<=[.!?]\s))(teacher|learners?|students?)\s*:\s*", "", cell(text))
+    for sent in re.split(r"(?<=[.!?])\s+", whole(text, limit)):
+        key = re.sub(r"\W+", " ", sent.lower()).strip()
+        if not key or key in seen or (drop and sent.lower().startswith(drop)):
+            continue
+        seen.add(key)
+        out.append(sent)
+        if len(out) == most:
+            break
+    return " ".join(out)
+
+
 def _named(items, key: str, choices: list[str]) -> list[tuple[str, str]]:
     seen, out = set(), []
     for it in items or []:
         name = it.get(key) if isinstance(it, dict) else None
         if name in choices and name not in seen:
             seen.add(name)
-            out.append((name, whole(it.get("how"))))
+            how = re.sub(r"(?i)^(students|learners)\s+(will be able to|should be able to|are able to|will|can)\s+", "", tidy(it.get("how"), most=1))
+            out.append((name, how[:1].upper() + how[1:]))
     return out
 
 
 # ------------------------------------------------------------ lesson plan
-def lesson_schema() -> dict:
+def lesson_schema(extra: list[str] | None = None) -> dict:
     pick = lambda choices: {"type": "string", "enum": choices}  # noqa: E731
     named = lambda key, choices, lo, hi: {  # noqa: E731
         "type": "array", "minItems": lo, "maxItems": hi,
@@ -284,10 +379,12 @@ def lesson_schema() -> dict:
             },
             "assessment": {"type": "object", "properties": {"observation": _TEXT, "conversation": _TEXT, "product": _TEXT},
                            "required": ["observation", "conversation", "product"]},
+            # the teacher's own sections, written last
+            **{f"extra_{i}": _LONG for i in range(1, len(extra or []) + 1)},
         },
         "required": ["subject", "class_name", "term", "theme", "topic", "competency", "generic_skills", "values", "cross_cutting_issue",
                      "key_learning_outcomes", "prerequisite_knowledge", "learning_materials", "phases",
-                     "assessment"],
+                     "assessment", *[f"extra_{i}" for i in range(1, len(extra or []) + 1)]],
     }
 
 
@@ -303,27 +400,57 @@ LESSON_PROMPT = (
     "- phases: 3 to 5 phases in order, starting with greetings and introduction and ending with conclusion and "
     "recap; stage is a short name (such as 'Practical Investigation (Discovery)'); minutes add up to "
     "{minutes}; each activity is 1 to 3 sentences about this topic.\n"
-    "- assessment: one sentence each for observation, conversation and product."
+    "- assessment: one sentence each for observation, conversation and product.\n\n"
+    "Write it the way the school does:\n"
+    "- Every sentence names real things from THIS topic: the real earlier topic learners recall, the real apparatus "
+    "or specimens, the real example, the real key point and the real next topic. Never write vague words such as "
+    "'the earlier idea', 'the main idea', 'an example', 'the key point' or 'the apparatus'.\n"
+    "- Usually four phases: 'Greetings & Introduction' (about 5 minutes: greeting, roll call, a review of the earlier "
+    "topic), a discovery phase such as 'Practical Investigation (Discovery)' (learners investigate in groups and "
+    "report), 'Analysis & Harmonization' (discussion, demonstration, learners explain uses in daily life) and "
+    "'Conclusion & Recap' (summary and a research task on the next topic).\n"
+    "- Teacher activity sentences start with 'Teacher'; learners' activity sentences start with 'Learners' or 'In "
+    "groups, learners'. Each sentence is said once."
 )
 
 
 def lesson_context(db: Session, user: User, request: str) -> tuple[str, dict]:
     """Extra prompt text from the curriculum, and the details code fills in itself."""
     req = read_request(request)
-    fixed: dict = {"teacher": cell(user.full_name), "subject": req.subject, "class_name": req.class_name,
-                   "term": req.term, "level": req.class_level}
+    layout = plan_layout.get(db, user, "lesson_plan")
+    fixed: dict = {"teacher": cell(teacher_name(request) or user.full_name), "subject": req.subject, "class_name": req.class_name,
+                   "term": req.term, "level": req.class_level, "layout": layout}
+    asks = "".join(f"\n- extra_{i}: the teacher's own section '{e['name']}' for this lesson, 1 to 3 sentences."
+                   for i, e in enumerate([e for e in layout.get("extra", []) if e.get("fill")], start=1))
     row = best_topic(topics(db, req), request)
     if row is None and req.subject_codes and req.class_level:
         row = best_topic(topics(db, Request(req.subject_codes, None, req.class_level, None, None, None)), request)
     if row is None:
-        return "", fixed
+        return asks, fixed
     fixed.update(theme=nice(row.theme), topic=nice(row.topic), term=fixed["term"] or row.term)
     comp = cell(row.competence)
     if comp:
         fixed["competency"] = f"The learner should be able to {comp[0].lower() + comp[1:]}".rstrip(".") + "."
     extra = (f"\n\nFrom the NCDC curriculum for {req.subject} {req.class_level}: theme '{fixed['theme']}', topic "
              f"'{fixed['topic']}', competency: {comp or 'not given'}. Plan the lesson for this topic and competency.")
-    return extra, fixed
+    return asks + extra, fixed
+
+
+def _materials(text) -> str:
+    """The materials list once each: a small model can repeat 'mirrors, mirrors, mirrors...'."""
+    seen, out = set(), []
+    for item in re.split(r",\s*|;\s*", whole(text).rstrip(".")):
+        item = item.strip(" .")
+        key = item.lower().removeprefix("and ").strip()
+        if key and key not in seen:
+            seen.add(key)
+            out.append(item)
+    return ", ".join(out[:12]) + ("." if out else "")
+
+
+def _who(how: str) -> str:
+    """'Lifelong learners' + 'learners identify ...' -> 'Lifelong learners who identify ...'."""
+    return re.sub(r"(?i)^(learners|students)\s+", "who ", how)
 
 
 def lesson_md(d: dict, fixed: dict, request: str, partial: bool = False) -> str:
@@ -331,6 +458,10 @@ def lesson_md(d: dict, fixed: dict, request: str, partial: bool = False) -> str:
     parts already finished are written, and each call's text starts with the previous call's,
     so the plan can be shown as it is written."""
     v = lambda k: cell(fixed.get(k) or d.get(k))  # noqa: E731
+    layout = fixed.get("layout") or plan_layout.default("lesson_plan")
+    off = set(layout.get("removed") or [])
+    if not fixed.get("class_name") and not re.fullmatch(r"(?i)[SP]\.?\s?[1-7][A-Z]?", cell(d.get("class_name"))):
+        d = {**d, "class_name": ""}  # no class given: left for the teacher, not guessed ("Form 4")
     info = details(request)
     minutes = info["minutes"]
     out = [f"# {school_heading('LESSON PLAN')}"]
@@ -344,29 +475,54 @@ def lesson_md(d: dict, fixed: dict, request: str, partial: bool = False) -> str:
         f"| Teacher: | {v('teacher')} | Duration: | {minutes} Minutes |",
         f"| Class: | {v('class_name')} | Number of pupils: | {info['pupils']} |",
         f"| Term: | {v('term')} | Theme: | {v('theme')} |",
-        f"| Topic: | **{v('topic')}** | Competency: | {v('competency')} |",
+        f"| Topic: | **{v('topic')}** | | |",  # the topic runs across the whole row
     ]
+    comp = v("competency")
+    if m := re.match(r"(?i)(the learner should be able to)\s+(.+?)\.?$", comp):
+        comp = f"{m.group(1)} **{m.group(2)}**."
+    out += ["", f"**Competency:** {comp}"]
+    low = lambda h: h[:1].lower() + h[1:] if h else ""  # noqa: E731
     lists = [
-        ("generic_skills", "### Generic Skill(s)", "skill", GENERIC_SKILLS, lambda n, h: f"- **{n}:** {h}"),
-        ("values", "### Value(s)", "value", VALUES, lambda n, h: f"- **{n}:** {h}"),
-        ("cross_cutting_issue", "### Cross-cutting Issue(s)", "issue", CROSS_CUTTING, lambda n, h: f"- **{n}:** {h}"),
-        ("key_learning_outcomes", "### Key Learning Outcome(s)", "outcome", KEY_OUTCOMES,
-         lambda n, h: f"- **{n}** {h[:1].lower() + h[1:] if h else ''}".rstrip()),
+        ("generic_skills", "skill", GENERIC_SKILLS),
+        ("values", "value", VALUES),
+        ("cross_cutting_issue", "issue", CROSS_CUTTING),
+        ("key_learning_outcomes", "outcome", KEY_OUTCOMES),
     ]
-    for key, title, name, choices, line in lists:
+    for key, name, choices in lists:
         if partial and key not in d:
             return "\n".join(out)
-        out += ["", title, *[line(n, h) for n, h in _named(d.get(key), name, choices)]]
+        items = _named(d.get(key), name, choices)
+        if key in off:
+            continue
+        if key == "generic_skills":
+            out += ["", "**Generic Skill(s):**", "", *[f"- **{n}:** {h}" for n, h in items]]
+        elif key == "values":  # the school writes its values on one line
+            joined = "; ".join(f"**{n}** ({low(h).rstrip('.')})" if h else f"**{n}**" for n, h in items)
+            out += ["", "**Value(s):**", "", f"- {joined}."]
+        elif key == "cross_cutting_issue":
+            out += ["", "**Cross-cutting Issue(s):** " + "; ".join(f"**{n}:** {h}" for n, h in items)]
+        else:
+            out += ["", "**Key Learning Outcome(s):**", "",
+                    *[f"- **{n}** {_who(low(h))}".rstrip() for n, h in items]]
     if partial and "phases" not in d:  # these short texts come just before the phases
         return "\n".join(out)
-    out += [
+    middle = [
         "",
         "**Pre-Requisite Knowledge: Learners already have knowledge of:** "
-        + re.sub(r"(?i)^(learners (already )?(have|know)( knowledge of)?:?\s*)", "", whole(d.get("prerequisite_knowledge"))),
+        + re.sub(r"(?i)^((students|learners) (already |should )?(have|know)( a basic understanding of| knowledge of)?:?\s*|(learners )?(have )?already (studied|learnt|learned)\s+|none\.?$)", "",
+                 re.sub(r"(?i)^(previous topics include:?|already (studied|learnt|learned)|the earlier topics? (and ideas )?(this lesson builds on )?(include|is|are):?)\s*", "",
+                        tidy(d.get("prerequisite_knowledge"), most=2))),
         "",
-        f"**Learning Materials:** {whole(d.get('learning_materials'))}",
+        f"**Learning Materials:** {_materials(d.get('learning_materials'))}",
         "",
-        f"**References:** {references(fixed.get('level'), v('subject'))}",
+        f"**References:** {lesson_references(fixed.get('level'), v('subject'))}",
+    ]
+    for key, line in (("prerequisite_knowledge", 1), ("learning_materials", 3), ("references", 5)):
+        if key in off:
+            middle[line] = None
+            middle[line - 1] = None
+    out += [x for x in middle if x is not None]
+    out += [
         "",
         "## Learning Phases and Activities",
         "",
@@ -383,100 +539,326 @@ def lesson_md(d: dict, fixed: dict, request: str, partial: bool = False) -> str:
     # While writing, the model's own minutes; once all phases are known, fitted to the duration.
     for p, m in zip(phases, asked if partial else split_minutes(asked, minutes)):
         stage = cell(p.get("stage")).rstrip(":")
-        teacher = whole(p.get("teacher_activity"), 450)
-        out.append(f"| {m} min | {f'**{stage}:** ' if stage else ''}{teacher} | {whole(p.get('learners_activity'), 450)} |")
+        teacher = tidy(p.get("teacher_activity"), drop="learners ")
+        learners = tidy(p.get("learners_activity"), drop="teacher ")
+        out.append(f"| {m} min | {f'**{stage}:** ' if stage else ''}{teacher} | {learners} |")
     if partial and "assessment" not in d:
         return "\n".join(out)
     a = d.get("assessment") or {}
-    out += [
-        "",
-        "### Sample Assessment Strategy (Triangulation)",
-        f"- **Observation:** {whole(a.get('observation'))}",
-        f"- **Conversation:** {whole(a.get('conversation'))}",
-        f"- **Product:** {whole(a.get('product'))}",
-        "",
-        f"**Teacher Self-Assessment:** {SELF_ASSESSMENT}",
-    ]
+    if "assessment" not in off:
+        out += [
+            "",
+            "**Sample Assessment Strategy (Triangulation):**",
+            "",
+            f"- **Observation:** {tidy(a.get('observation'), most=1)}",
+            f"- **Conversation:** {tidy(a.get('conversation'), most=1)}",
+            f"- **Product:** {tidy(a.get('product'), most=1)}",
+        ]
+    n = 0
+    for e in layout.get("extra") or []:  # the teacher's own sections
+        if e.get("fill"):
+            n += 1
+            if partial and f"extra_{n}" not in d:
+                return "\n".join(out)
+            body = re.sub(rf"(?i)^\W*{re.escape(cell(e['name']))}\s*:\s*", "", tidy(d.get(f'extra_{n}'), most=3))
+            out += ["", f"**{cell(e['name'])}:** {body}"]
+        else:
+            out += ["", f"**{cell(e['name'])}:** ", "", "_" * 60]
+    if "self_assessment" not in off:
+        out += ["", f"**Teacher Self-Assessment:** {SELF_ASSESSMENT}"]
     return "\n".join(out)
 
 
 # ------------------------------------------------------------ scheme of work
-SCHEME_COLUMNS = ["Week", "Theme", "Topic", "Sub-topic", "Competency", "Learning outcomes",
-                  "Suggested learning activities", "Generic skills and values", "Learning materials",
-                  "Assessment", "References", "Remarks"]
+# The school's scheme of work (its S.6 physics term one scheme): one block per topic, headed by the
+# teacher, class, subject, term, topic (with its periods) and competency, then these columns.
+SCHEME_COLUMNS = ["WEEK", "PERIOD", "LEARNING OUTCOME (The learner should be able to:)", "LEARNING OUTCOME FOCUS",
+                  "METHODOLOGY", "TEACHING AND LEARNING RESOURCES", "EVIDENCE OF ACHIEVEMENT (The learner is able to:)",
+                  "REFERENCE", "REMARKS"]
+TERM_WORDS = {"1": "ONE", "2": "TWO", "3": "THREE"}
 
 SCHEME_PROMPT = (
-    "Plan an NCDC (Uganda) competence-based scheme of work: one row per teaching week, in teaching order. Keep "
-    "each cell short (under 20 words). sub_topic is a short name (2 to 6 words) for the part of the topic taught "
-    "that week, different each week. learning_outcomes say what learners "
-    "will know, understand or be able to do. activities are learner-centred (discovery, explanation, analysis, "
-    "application). skills_values name the NCDC generic skills and values used, chosen from: "
-    + "; ".join(GENERIC_SKILLS + VALUES) + ". materials list the apparatus, objects and books used. assessment names how the teacher checks learning (observation, conversation or product)."
+    "Plan an NCDC (Uganda) competence-based scheme of work, one entry per topic in teaching order, the way the school "
+    "writes it.\n"
+    "- periods: how many periods the topic takes (whole number, usually 4 to 24); weeks: how many weeks (1 to 3).\n"
+    "- outcomes: 2 to 4 learning outcomes for the topic, each a phrase that finishes 'The learner should be able to' "
+    "and starts with a small letter (such as 'know the activities a chemist does in industry' or 'understand how "
+    "chemistry is used in medicine'), naming real content of THIS topic, ending with the kinds of learning in "
+    "brackets: u (understanding), s (skills), gs (generic skills), v/a (values and attitudes).\n"
+    "- resources: 2 to 5 teaching and learning resources for THIS topic (such as 'Chalkboard illustrations' or "
+    "'charts showing the uses of chemistry in everyday life').\n"
+    "- methods: 2 to 4 learner-centred techniques, each one sentence saying what it is used for in THIS topic, "
+    "such as 'Group work will be used to develop communication and team work as learners discuss the uses of "
+    "chemistry'."
 )
 
 
-def scheme_schema(topic_names: list[str] | None, weeks: int | None) -> dict:
-    row = {"type": "object", "properties": {
+def _focus(text, topic, outcome=None) -> list[str]:
+    """The focus items once each, without the topic's own name, bare kinds '(u, s)' or single command words
+    that a small model sometimes writes there."""
+    seen, out = {cell(topic).lower()}, []
+    said = set(re.findall(r"[a-z]{4,}", cell(outcome).lower()))
+    for x in re.split(r";\s*|\n", whole(text, 450)):
+        x = x.strip(" ;.")
+        key = x.lower()
+        if (not x or key in seen or len(key) < 4 or re.fullmatch(r"\(?[a-z]{1,2}(?:/[a-z])?(?:,\s*[a-z]{1,2}(?:/[a-z])?)*\)?", key)
+                or re.fullmatch(r"(explain|describe|identify|state|define|investigate|apply|analy[sz]e|discuss|list|"
+                                r"demonstrate|use|outline|compare)", key)):
+            continue
+        words = set(re.findall(r"[a-z]{4,}", key))
+        if words and len(words & said) / len(words) >= 0.6:
+            continue  # the outcome said again with another verb
+        seen.add(key)
+        out.append(x)
+    return out[:8]
+
+
+def _filled(layout: dict) -> list[str]:
+    """Names of the teacher's own columns the AI fills in (the others are left blank)."""
+    return [c["name"] for c in layout.get("columns", []) if c.get("key") == "custom" and c.get("fill")]
+
+
+def scheme_schema(topic_names: list[str] | None, count: int | None, extra: list[str] | None = None) -> dict:
+    sentences = lambda lo, hi, least: {"type": "array", "minItems": lo, "maxItems": hi,  # noqa: E731
+                                       "items": {**_TEXT, "minLength": least}}
+    extras = [f"extra_{i}" for i in range(1, len(extra or []) + 1)]
+    item = {"type": "object", "properties": {
         "topic": {"type": "string", "enum": topic_names} if topic_names else _SHORT,
-        "sub_topic": _SHORT, "learning_outcomes": _TEXT, "activities": _TEXT, "skills_values": _TEXT,
-        "materials": _TEXT, "assessment": _TEXT,
-    }, "required": ["topic", "sub_topic", "learning_outcomes", "activities", "skills_values", "materials", "assessment"]}
-    if not topic_names:  # no curriculum to take them from: the model names them
-        row["properties"] |= {"theme": _SHORT, "competency": _TEXT}
-        row["required"] = ["theme", "topic", "competency"] + row["required"][1:]
-    n = weeks or 12
+        "periods": {"type": "integer"}, "weeks": {"type": "integer"},
+        # Lengths make the model write whole phrases, not just a verb ("Explain").
+        "outcomes": sentences(2, 4, 25), "resources": sentences(2, 5, 6), "methods": sentences(2, 4, 30),
+        **{k: _TEXT for k in extras},
+    }, "required": ["topic", "periods", "weeks", "outcomes", "resources", "methods", *extras]}
+    if not topic_names:  # no curriculum to take them from: the model names them and their competency
+        item["properties"]["competency"] = _TEXT
+        item["required"].insert(1, "competency")
+    n = count or 4
     return {"type": "object", "properties": {
         "subject": _SHORT, "class_name": _SHORT, "term": _SHORT,
-        "rows": {"type": "array", "minItems": n, "maxItems": n, "items": row},
-    }, "required": ["subject", "class_name", "term", "rows"]}
+        "topics": {"type": "array", "minItems": n, "maxItems": n, "items": item},
+    }, "required": ["subject", "class_name", "term", "topics"]}
+
+
+_NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+                 "nine": 9, "ten": 10}
+
+
+def topic_count(text: str) -> int | None:
+    """'4 topics', 'like four topics in one term': how many topics the teacher wants (1 to 10)."""
+    m = re.search(r"\b(\d{1,2}|" + "|".join(_NUMBER_WORDS) + r")\s+(?:more\s+|main\s+|different\s+)?topics?\b", text, re.I)
+    if not m:
+        return None
+    n = _NUMBER_WORDS.get(m.group(1).lower()) or int(m.group(1))
+    return n if 1 <= n <= 10 else None
 
 
 def scheme_context(db: Session, user: User, request: str) -> tuple[str, dict, dict]:
     req = read_request(request)
     rows = topics(db, req)
-    fixed = {"teacher": cell(user.full_name), "subject": req.subject, "class_name": req.class_name,
-             "term": req.term, "level": req.class_level, "n": req.weeks or 12, "by_topic": {}}
+    want = topic_count(request)
+    if want and req.term and req.subject_codes and req.class_level and len({r.topic for r in rows}) < want:
+        # The term has fewer topics than asked: the topics that follow it in the class's curriculum.
+        year = topics(db, Request(req.subject_codes, req.subject, req.class_level, None, None, None))
+        later = [r for r in year if (r.term or "") > req.term] + [r for r in year if (r.term or "") < req.term]
+        have = {r.topic for r in rows}
+        for r in later:
+            if len({x.topic for x in rows}) >= want:
+                break
+            if r.topic not in have:
+                rows.append(r)
+                have.add(r.topic)
+    layout = plan_layout.get(db, user, "scheme_of_work")
+    extra_cols = _filled(layout)
+    fixed = {"teacher": cell(teacher_name(request) or user.full_name), "subject": req.subject, "class_name": req.class_name,
+             "term": req.term, "level": req.class_level, "by_topic": {}, "number": {}, "layout": layout,
+             "year": scheme_year(request), "first_week": first_week(request)}
+    fixed["term_start"] = term_start(request, fixed["year"], req.term or "")
+    asks = "".join(f"\n- extra_{i}: what goes in the teacher's '{name}' column for that topic (short)."
+                   for i, name in enumerate(extra_cols, start=1))
     if not rows:
-        return "", fixed, scheme_schema(None, req.weeks)
-    by_topic = {nice(r.topic): r for r in rows}
-    fixed["by_topic"] = by_topic
-    listing = "\n".join(f"- {name} (theme: {nice(r.theme)}; competency: {cell(r.competence)})" for name, r in by_topic.items())
-    extra = (f"\n\nThe NCDC curriculum topics for {req.subject} {req.class_level}"
-             f"{' ' + req.term if req.term else ''}, in order:\n{listing}\nCover these topics in this order, spread "
-             "over the weeks; a topic may take several weeks, each with its own sub-topic.")
-    return extra, fixed, scheme_schema(list(by_topic), req.weeks)
+        return asks, fixed, scheme_schema(None, want, extra_cols)
+    by_topic: dict = {}
+    for r in rows:
+        by_topic.setdefault(nice(r.topic), r)
+    by_topic = dict(list(by_topic.items())[:want or 8])
+    # Topic numbers as in the year's curriculum for this class (Topic 21, 22 ...).
+    year = topics(db, Request(req.subject_codes, req.subject, req.class_level, None, None, None))
+    order = list(dict.fromkeys(nice(r.topic) for r in year))
+    fixed.update(by_topic=by_topic, number={t: order.index(t) + 1 for t in by_topic if t in order})
+    listing = "\n".join(f"- {name} (competency: {cell(r.competence)})" for name, r in by_topic.items())
+    extra = (f"{asks}\n\nThe NCDC curriculum topics for {req.subject} {req.class_level}"
+             f"{' ' + req.term if req.term else ''}, in order:\n{listing}\n")
+    if want and want > len(by_topic):
+        # Not enough in the curriculum: these first, then the model adds the topics that usually follow.
+        extra += (f"Write {want} entries: these {len(by_topic)} first, in this order, then {want - len(by_topic)} more "
+                  f"NCDC topics that come next for {req.subject} {req.class_level}, each with its competency.")
+        return extra, fixed, scheme_schema(None, want, extra_cols)
+    extra += "Write one entry for each, in this order."
+    return extra, fixed, scheme_schema(list(by_topic), len(by_topic), extra_cols)
+
+
+_KINDS = {"understanding": "u", "skills": "s", "skill": "s", "generic skills": "gs", "generic skill": "gs",
+          "values and attitudes": "v/a", "values": "v", "attitudes": "a"}
+
+
+def _kinds(outcome: str) -> str:
+    """'... (understanding, skills)' -> '... (u, s)', as the school writes the kinds of learning."""
+    def short(m):
+        parts = [x.strip().lower() for x in m.group(1).split(",")]
+        if not all(x in _KINDS or x in _KINDS.values() for x in parts):
+            return m.group(0)
+        return "(" + ", ".join(_KINDS.get(x, x) for x in parts) + ")"
+    return re.sub(r"\(([a-z/ ,]+)\)\.?$", short, outcome.strip(), flags=re.I)
+
+
+def _week_labels(weeks: list[int], total: int | None) -> list[str]:
+    """'1', '2, 3', '4, 5' ... from how many weeks each topic takes."""
+    out, at = [], 1
+    for w in weeks:
+        w = max(1, min(int(w or 1), 4))
+        out.append(", ".join(str(at + k) for k in range(w)))
+        at += w
+    return out
+
+
+# When each term's first week starts (the Monday of the week classes report), from the school's term
+# dates; the week column shows the dates when the term is known here.
+TERM_STARTS = {(2026, 1): date(2026, 2, 9), (2026, 2): date(2026, 5, 18), (2026, 3): date(2026, 9, 14)}
+
+
+def scheme_year(request: str) -> int:
+    """The year asked for: a year on its own ("change to 2027"), not one inside a date ("2/9/2026").
+    A change comes first in the text, so the first such year wins."""
+    m = re.search(r"(?<![/\-.\d])\b(20[2-4]\d)\b(?![/\-]\d)", request or "")
+    return int(m.group(1)) if m else date.today().year
+
+
+_MONTHS = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
+
+
+def term_start(request: str, year: int, term: str) -> date | None:
+    """When week 1 of the term starts (its Monday): as the teacher says ("term starts 8th February"),
+    else the school's dates, else the same week as the last year the school's dates are known."""
+    from datetime import timedelta
+
+    m = re.search(r"(?i)\b(?:starts?|begins?|opens?|starting|beginning|reporting|reports?)\s+(?:on\s+)?(?:\w+day,?\s+)?"
+                  r"(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*", request or "")
+    if m:
+        day = date(year, _MONTHS[m.group(2).lower()], int(m.group(1)))
+        return day - timedelta(days=day.weekday())
+    n = int(re.sub(r"\D", "", term or "") or 0)
+    if not n:
+        return None
+    if (year, n) in TERM_STARTS:
+        return TERM_STARTS[(year, n)]
+    known = sorted(y for y, t in TERM_STARTS if t == n)
+    if not known:
+        return None
+    base = TERM_STARTS[(known[-1], n)]
+    try:
+        day = base.replace(year=year)
+    except ValueError:
+        return None
+    return day - timedelta(days=day.weekday())
+
+
+def first_week(request: str) -> int:
+    """'from week 3', 'starting week 3': the scheme starts there; otherwise week 1."""
+    m = re.search(r"(?i)\b(?:from|starting(?:\s+from)?|start(?:ing)?\s+at|beginning)\s+week\s*(\d{1,2})\b", request or "")
+    return int(m.group(1)) if m and 1 <= int(m.group(1)) <= 20 else 1
+
+
+def _week_cell(start: int, count: int, begin: date | None) -> str:
+    """'*Week 3*<br>2/23/2026<br>TO<br>2/27/2026', as the school writes the week."""
+    from datetime import timedelta
+
+    end = start + max(1, min(count, 4)) - 1
+    label = f"*Week {start}*" if end == start else f"*Weeks {start} - {end}*"
+    if begin is None:
+        return label
+    a = begin + timedelta(weeks=start - 1)
+    b = begin + timedelta(weeks=end - 1, days=4)
+    return f"{label}<br>{a.month}/{a.day}/{a.year}<br>TO<br>{b.month}/{b.day}/{b.year}"
+
+
+_TOPIC_KEYS = ("topic", "periods", "weeks", "outcomes", "resources", "methods")
 
 
 def scheme_md(d: dict, fixed: dict, partial: bool = False) -> str:
-    """The scheme as Markdown; with `partial`, only the weeks already written (see lesson_md)."""
+    """The scheme as Markdown in the school's layout (or the teacher's own): the subject, term and year
+    above one table, a row per topic. With `partial`, only the topics already written (see lesson_md)."""
     v = lambda k: cell(fixed.get(k) or d.get(k))  # noqa: E731
-    ref = references(fixed.get("level"), v("subject"))
     out = [f"# {school_heading('SCHEME OF WORK')}"]
-    if partial and not d.get("rows"):
+    layout = fixed.get("layout") or plan_layout.default("scheme_of_work")
+    columns = layout["columns"]
+    filled = [c for c in columns if c.get("key") == "custom" and c.get("fill")]
+    keys = (*_TOPIC_KEYS, *[f"extra_{i}" for i in range(1, len(filled) + 1)])
+    items = [t for t in (d.get("topics") or []) if isinstance(t, dict) and t.get("topic")
+             and (not partial or all(k in t for k in keys))]
+    if not items:
         return "\n".join(out)
+    term = v("term")
+    term_word = TERM_WORDS.get(re.sub(r"\D", "", term), term.upper())
+    year = fixed.get("year") or date.today().year
+    by_topic: dict = fixed.get("by_topic") or {}
+    gap = "\u00a0" * 6
     out += [
         "",
-        f"| Subject: | {v('subject')} | Class: | {v('class_name')} |",
-        "|---|---|---|---|",
-        f"| Teacher: | {v('teacher')} | Term: | {v('term')} |",
-        f"| Year: | {date.today().year} | Number of weeks: | {fixed.get('n') or len(d.get('rows') or [])} |",
+        f"**Name of teacher:** {v('teacher')} · **Class:** {v('class_name')}",
         "",
-        "## Scheme of work",
+        f"**Subject:** {v('subject').upper()} · **Term:** {term_word}{gap}**YEAR:** {year}",
         "",
-        "| " + " | ".join(SCHEME_COLUMNS) + " |",
-        "|" + "---|" * len(SCHEME_COLUMNS),
+        "| " + " | ".join(cell(c["name"]) for c in columns) + " |",
+        "|" + "---|" * len(columns),
     ]
-    by_topic: dict = fixed.get("by_topic") or {}
-    for i, r in enumerate(d.get("rows") or [], start=1):
-        topic = cell(r.get("topic"))
-        cur = by_topic.get(topic)
-        theme = nice(cur.theme) if cur is not None else cell(r.get("theme"))
-        comp = cell(cur.competence) if cur is not None else cell(r.get("competency"))
-        cells = [str(i), theme, topic, cell(r.get("sub_topic")), comp, cell(r.get("learning_outcomes")),
-                 cell(r.get("activities")), cell(r.get("skills_values")), cell(r.get("materials")),
-                 cell(r.get("assessment")), ref, ""]
-        out.append("| " + " | ".join(cells) + " |")
+    week = fixed.get("first_week") or 1
+    subject = v("subject")
+    for t in items:
+        name = cell(t.get("topic"))
+        cur = by_topic.get(name)
+        comp = cell(cur.competence) if cur is not None else whole(t.get("competency"))
+        if comp and comp[0].islower():  # curriculum competences: "understand and use ..." or "appreciates ..."
+            verb = comp.split()[0]
+            comp = (f"The learner {comp}" if verb.endswith("s") and not verb.endswith("ss")
+                    else f"The learner should be able to {comp}")
+        comp = comp.rstrip(".") + "." if comp else ""
+        periods = int(t.get("periods") or 0) if str(t.get("periods") or "").isdigit() else 0
+        weeks = int(t.get("weeks") or 1) if str(t.get("weeks") or "").isdigit() else 1
+        outcomes = []
+        for o in t.get("outcomes") or []:
+            o = _kinds(whole(o if isinstance(o, str) else (o or {}).get("outcome")))
+            o = re.sub(r"(?i)^(the learner should be able to[;:,]?\s*|-\s*)", "", o).strip()
+            if o and o.lower() not in {x.lower() for x in outcomes}:
+                outcomes.append(o[:1].lower() + o[1:])
+        own_methods, own_resources = layout.get("methods") or [], layout.get("resources") or []
+        methods = own_methods or [whole(x) for x in t.get("methods") or [] if isinstance(x, str) and x.strip()]
+        resources = own_resources or [whole(x) for x in t.get("resources") or [] if isinstance(x, str) and x.strip()]
+        fill = {
+            "week": _week_cell(week, weeks, fixed.get("term_start")),
+            "period": str(periods or ""),
+            "topic": nice(name),
+            "competency": comp,
+            "outcome": ("The learner should be able to;<br>" + "<br>".join(f"- {o}" for o in outcomes)) if outcomes else "",
+            "resources": "<br>".join(f"-{cell(x)}" for x in resources),
+            "methods": ("Learner centered method through the following techniques:<br>"
+                        + "<br>".join(f"• {cell(x)}" for x in methods)) if methods else "",
+            "reference": "<br>".join(lesson_reference_list(subject)),
+        }
+        week += max(1, min(weeks, 4))
+        row, n = [], 0
+        for c in columns:
+            if c.get("key") == "custom":
+                n += c.get("fill", False)
+                row.append(re.sub(rf"(?i)^\W*{re.escape(cell(c['name']))}\s*:\s*", "", whole(t.get(f"extra_{n}")))
+                           if c.get("fill") else "")
+            else:
+                row.append(fill.get(c["key"], ""))
+        out.append("| " + " | ".join(row) + " |")
     return "\n".join(out)
+
+
+def lesson_reference_list(subject: str) -> list[str]:
+    return ["NCDC Learners' book", "NCDC Teachers' guide", *([f"{subject} syllabus"] if subject else [])]
 
 
 # ------------------------------------------------------------ making one
@@ -484,11 +866,11 @@ def plan_llm(llm):
     """Plans are written by the larger model when one is set (LLM_PLANS_URL): a small model
     repeats itself in long documents. Otherwise the live model writes them."""
     s = get_settings()
-    if not s.llm_plans_url:
+    if not (s.llm_plans_url or s.llm_plans_model):
         return llm
     from ..llm import OpenAICompatibleLLM
 
-    return OpenAICompatibleLLM(s.llm_plans_url, s.llm_model_name, 900.0, s.llm_max_tokens)
+    return OpenAICompatibleLLM(s.llm_plans_url or s.llm_base_url, s.llm_plans_model or s.llm_model_name, 900.0, s.llm_max_tokens)
 
 
 def partial_json(text: str) -> dict | None:
@@ -539,7 +921,7 @@ async def make_stream(llm, db: Session, user: User, what: str, request: str):
         render = lambda d, partial=False: scheme_md(d, fixed, partial)  # noqa: E731
     else:
         extra, fixed = lesson_context(db, user, request)
-        schema, tokens = lesson_schema(), 2500
+        schema, tokens = lesson_schema([e["name"] for e in fixed["layout"].get("extra", []) if e.get("fill")]), 2500
         prompt = LESSON_PROMPT.replace("{minutes}", str(details(request)["minutes"])) + extra
         render = lambda d, partial=False: lesson_md(d, fixed, request, partial)  # noqa: E731
     messages = [ChatMessage("system", f"{system_prompt(user)}\n\n{prompt}"), ChatMessage("user", request)]

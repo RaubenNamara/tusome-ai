@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     llm_prepare_url: str = ""
     # The model that writes NCDC lesson plans and schemes of work (app/ai/ncdc.py). Empty: the live model.
     llm_plans_url: str = ""
+    llm_plans_model: str = ""  # e.g. tusome-scholar: lesson plans and schemes by a larger model
     # The search model Train uses (a section of models/presets.ini); empty: words only, no Train.
     llm_embed_model: str = "tusome-embed"
     # LibreOffice, to read old .doc/.xls/.ppt files added to the library (found by itself when empty).
@@ -33,6 +34,12 @@ class Settings(BaseSettings):
     local_names: bool = True
     # How many earlier messages of a conversation are sent back to the model.
     llm_history_messages: int = 12
+    # Sharing the model server (app/ai/fair.py): answers written at once, plans written at once,
+    # questions a student may ask in an hour (0: no limit), longest student answer in tokens.
+    llm_parallel: int = 4
+    llm_plan_parallel: int = 2
+    student_hourly_limit: int = 30
+    student_max_tokens: int = 500
 
     cors_origins: str = "http://localhost:5190"
 

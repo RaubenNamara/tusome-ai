@@ -2,21 +2,22 @@
 nobody, admins included, can read another person's conversation here."""
 
 import json
+from datetime import timedelta
 import re
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..db import get_db, new_session
 from ..llm import ChatMessage, LLMUnavailable, get_llm
 from ..models import Attachment, Conversation, Feedback, Message, User, utcnow
-from ..ai import ncdc
+from ..ai import plan_layout, ncdc
 from ..ai.assistants import assistant_for, gather
-from ..ai import knowledge, model_choice, staff_answers
-from ..ai.school_info import school_context
+from ..ai import fair, knowledge, model_choice, spelling, staff_answers
+from ..ai.school_info import is_task, school_context
 from ..ai.command_words import instruction_for
 from ..prompts import system_prompt
 from ..schemas import ConversationDetail, ConversationOut, ConversationRenameIn, MessageIn, RegenerateIn
@@ -197,12 +198,14 @@ def _say(text: str):
     return run
 
 
-def _ncdc_plan(user_id: int, what: str, request: str, context: str | None):
+def _ncdc_plan(user_id: int, what: str, request: str, context: str | None, note: str | None = None):
     """An NCDC lesson plan or scheme of work written into the chat part by part as the model
-    fills it in, ready for Save as Word or PDF."""
+    fills it in, ready for Save as Word or PDF. `note`: a line said first (a saved layout change)."""
     async def run():
         doing = "Planning the weeks of the scheme of work" if what == "scheme_of_work" else "Writing the lesson plan"
         yield {"status": f"{doing} in the NCDC format..."}
+        if note:
+            yield f"*{note}*\n\n"
         with new_session() as s:
             me = s.get(User, user_id)
             # An attached file (such as last term's scheme) is material for the request.
@@ -213,6 +216,93 @@ def _ncdc_plan(user_id: int, what: str, request: str, context: str | None):
                "to get it as a Word or PDF file.*")
 
     return run
+
+
+def _plan_request(db: Session, qu, kind: str) -> str | None:
+    """The request that made the plan, with the changes asked since, newest first (so the latest
+    change wins): "change year to 2028. i mean week 1 ... . scheme of work for S.2 physics term one"."""
+    said = []
+    for m in db.scalars(qu.order_by(Message.id.desc()).limit(12)):
+        m = spelling.fix(db, m)
+        said.append(m)
+        if ncdc.wants(m) == kind:
+            return ". ".join(said)
+    return None
+
+
+_HISTORY_CHARS = 1200  # about 300 tokens: a long earlier answer costs the model minutes to read again
+
+
+def _short_history(text: str, sender: str) -> str:
+    """An earlier message as the model reads it again: a lesson plan or scheme of work (thousands of
+    tokens) becomes one line naming it, and any other long answer keeps its start. The model then
+    starts writing in seconds instead of minutes on a CPU, and the chat still knows what came before."""
+    text = text or ""
+    kind = ncdc.plan_kind(text) if sender == "assistant" else None
+    if kind:
+        what = "scheme of work" if kind == "scheme_of_work" else "lesson plan"
+        bits = re.findall(r"\*\*(Subject|Class|Term|YEAR):\*\*\s*([^·|\n\u00a0]+)", text)
+        bits += re.findall(r"\|\s*(Subject|Class|Term|Topic):\s*\|\s*\**([^|*\n]+)", text)
+        said = ", ".join(f"{k} {v.strip()}" for k, v in bits if v.strip())
+        return f"[An NCDC {what} was written here{f' ({said})' if said else ''}.]"
+    if len(text) <= _HISTORY_CHARS:
+        return text
+    return text[:_HISTORY_CHARS].rsplit(" ", 1)[0] + " ..."
+
+
+_PLAN_WORDS = re.compile(r"(?i)\b(scheme|lesson\s*plan|column|section|layout|template|format)\b")
+
+
+def _layout_change(db: Session, user: User, conv: Conversation, look: str, reuse: Message | None):
+    """(kind, what was saved, the request to write again or None) when `look` changes a teacher's
+    plan layout; None when it is not a layout change. Only right after a plan, or when the message
+    names a scheme or lesson plan, so ordinary questions ("what methods are best?") are left alone."""
+    if not plan_layout.is_change(look) or ncdc._QUESTION.search(look):
+        return None
+    qa = select(Message.content).where(Message.conversation_id == conv.id, Message.sender == "assistant")
+    qu = select(Message.content).where(Message.conversation_id == conv.id, Message.sender == "user")
+    if reuse is not None:
+        qa, qu = qa.where(Message.id < reuse.id), qu.where(Message.id < reuse.id)
+    last = db.scalar(qa.order_by(Message.id.desc()).limit(1)) or ""
+    made = ncdc.plan_kind(last)
+    head = {"scheme_of_work": "SCHEME OF WORK", "lesson_plan": "LESSON PLAN"}.get(made, "")
+    if re.search(r"(?i)\bscheme", look):
+        kind = "scheme_of_work"
+    elif re.search(r"(?i)\blesson\s*plan", look):
+        kind = "lesson_plan"
+    elif "SCHEME OF WORK" in head:
+        kind = "scheme_of_work"
+    elif "LESSON PLAN" in head:
+        kind = "lesson_plan"
+    else:
+        return None
+    if not _PLAN_WORDS.search(look) and not head:
+        return None
+    if user.role not in ncdc.STAFF:
+        return kind, "", None
+    said = plan_layout.change(db, user, kind, look)
+    data = plan_layout.get(db, user, kind)
+    name = "scheme of work" if kind == "scheme_of_work" else "lesson plan"
+    names = "schemes of work" if kind == "scheme_of_work" else "lesson plans"
+    if said is None and not re.search(r"(?i)\b(columns?|sections?|headings?|layout|template|methodology|resources)\b", look):
+        return None  # not about the layout after all ("change year to 2028"): a change to the plan itself
+    if said is None:  # said honestly, not left to the model (which may pretend it was done)
+        return kind, (f"Nothing changed: I could not find that in your {name} layout. "
+                      f"{plan_layout.describe(data, kind)}. You can say, for example, \"remove the remarks column\", "
+                      f"\"add a column for assessment\", \"rename remarks to comments\" or "
+                      f"\"methodology: discussion, group work\"" if kind == "scheme_of_work" else
+                      f"Nothing changed: I could not find that in your {name} layout ({plan_layout.describe(data, kind)}). "
+                      f"You can say, for example, \"remove the values section\", \"add a homework section\" or "
+                      f"\"reset the lesson plan layout\""), None
+    db.commit()
+    saved = f"Saved for your {names}: {said}. {plan_layout.describe(data, kind)}."
+    # the plan asked for last in this chat, written again in the new layout
+    again = None
+    if ("SCHEME OF WORK" if kind == "scheme_of_work" else "LESSON PLAN") in head:
+        again = _plan_request(db, qu, kind)
+    if again is None:
+        saved += (f" Your next {name} will use it. To go back to the school's layout, say \"reset the {name} layout\".")
+    return kind, saved, again
 
 
 # Who teaches what is on the school's public staff page; students and Tusome accounts are not.
@@ -226,46 +316,90 @@ def chat_reply(db: Session, user: User, conv: Conversation, text: str, context: 
                reuse: Message | None = None, model: str | None = None) -> StreamingResponse:
     """Every Assistant chat answer goes through here (send, edit, regenerate). `model` is the
     choice under the message box (Swift, Classic, Scholar); unknown or switched off: the default."""
-    llm = model_choice.llm_for(model_choice.choose(db, model))
+    attached = context is not None  # files the person attached: never a shared answer
+    choice = model_choice.choose(db, model, user)
+    # Swift (the default, the smallest) for everyday questions; a task such as an activity of
+    # integration or a calculation is written by Classic, which gets them right far more often.
+    if choice is not None and choice.key == "swift" and is_task(text):
+        choice = model_choice.choose(db, "classic", user) or choice
+    llm = model_choice.llm_for(choice)
+    # One CPU server shared by the whole school: one answer at a time per person, and an hourly
+    # limit for students (fair.py). Said in code, without using the model.
+    if fair.busy(user.id):
+        return reply_stream(db, user, conv, text, context=context, reuse=reuse, pieces=_say(fair.ONE_AT_A_TIME))
+    limit = get_settings().student_hourly_limit
+    if limit and user.role == "student" and reuse is None:
+        since = utcnow() - timedelta(hours=1)
+        asked = db.scalar(select(func.count(Message.id)).join(Conversation, Conversation.id == Message.conversation_id)
+                          .where(Conversation.user_id == user.id, Message.sender == "user", Message.created_at >= since))
+        if (asked or 0) >= limit:
+            return reply_stream(db, user, conv, text, context=context, reuse=reuse,
+                                pieces=_say(fair.hourly_limit_message(limit)))
+    # Read misspelt school words as meant ("scheem of work", "who teachs phyiscs") for every decision
+    # below; the message itself, and what the model is asked, stay as typed.
+    look = spelling.fix(db, text)
+    # A teacher changing the layout ("add a column for assessment", "remove the values section"):
+    # saved for that teacher's next plans, and the last plan is written again with it.
+    layout_reply = _layout_change(db, user, conv, look, reuse)
+    if layout_reply is not None:
+        kind, said, again = layout_reply
+        if user.role not in ncdc.STAFF:
+            return reply_stream(db, user, conv, text, context=context, reuse=reuse, pieces=_say(ncdc.refusal(user, kind)))
+        if again:
+            return reply_stream(db, user, conv, text, context=context, reuse=reuse,
+                                pieces=_ncdc_plan(user.id, kind, again, context, note=said), lane="plan")
+        return reply_stream(db, user, conv, text, context=context, reuse=reuse, pieces=_say(said))
     # Lesson plans and schemes of work: staff only, decided here in code, in the NCDC layout.
-    plan = ncdc.wants(text)
+    plan = ncdc.wants(look)
+    if not plan:  # "generate for physics s.2, my name is ..." right after a plan: another plan
+        qa = select(Message.content).where(Message.conversation_id == conv.id, Message.sender == "assistant")
+        if reuse is not None:
+            qa = qa.where(Message.id < reuse.id)
+        plan = ncdc.follow_up(look, db.scalar(qa.order_by(Message.id.desc()).limit(1)))
+        if plan:  # a change to that plan keeps the rest of what was asked; the change comes first so it wins
+            qu = select(Message.content).where(Message.conversation_id == conv.id, Message.sender == "user",
+                                               Message.content != text)
+            if reuse is not None:
+                qu = qu.where(Message.id < reuse.id)
+            before = _plan_request(db, qu, plan)
+            look = f"{look}. {before}" if before else look
     if plan and user.role not in ncdc.STAFF:
         return reply_stream(db, user, conv, text, context=context, reuse=reuse, pieces=_say(ncdc.refusal(user, plan)))
     if plan:
         return reply_stream(db, user, conv, text, context=context, reuse=reuse,
-                            pieces=_ncdc_plan(user.id, plan, text, context))
+                            pieces=_ncdc_plan(user.id, plan, look, context), lane="plan")
     q = select(Message.content).where(Message.conversation_id == conv.id, Message.sender == "user",
                                       Message.content != text)
     if reuse is not None:
         q = q.where(Message.id < reuse.id)
-    earlier = list(db.scalars(q.order_by(Message.id.desc()).limit(4)))
+    earlier = [spelling.fix(db, e) for e in db.scalars(q.order_by(Message.id.desc()).limit(4))]
     # Who teaches what, who holds which post: written in code from the school's public staff page,
     # word for word, so no name is dropped, swapped or made up.
-    staff = staff_answers.answer(db, text, previous=earlier)
+    staff = staff_answers.answer(db, look, previous=earlier)
     if staff:
         return reply_stream(db, user, conv, text, context=context, reuse=reuse, pieces=_say(staff))
     # An answer the school taught on the dashboard, asked the same way: given word for word.
-    taught = knowledge.taught_answer(db, user, text)
+    taught = knowledge.taught_answer(db, user, look)
     if taught:
         return reply_stream(db, user, conv, text, context=context, reuse=reuse, pieces=_say(taught[1]))
     # School information this user's role may see; anything else is refused
     # here, in code, without the model ever receiving it.
-    access = gather(db, user, text)
+    access = gather(db, user, look)
     # Questions about the school itself: facts from its public website, never a guess.
-    school = school_context(db, text, previous=earlier)
+    school = school_context(db, look, previous=earlier)
     # "Tell me the teachers for English" is on the school's public staff page, which anyone may read:
     # answer from that rather than refuse. The private records the refusal guards are still not read.
-    if access.refusal and not (school and _PUBLIC_STAFF.search(text) and not _PRIVATE_PEOPLE.search(text)):
+    if access.refusal and not (school and _PUBLIC_STAFF.search(look) and not _PRIVATE_PEOPLE.search(look)):
         return reply_stream(db, user, conv, text, context=context, reuse=reuse, pieces=_say(access.refusal))
     if access.context:
         context = f"{context}\n\n{access.context}" if context else access.context
     if school:
         context = f"{context}\n\n{school}" if context else school
     # The school's own files and answers from the Tusome AI library, when they cover the question.
-    library = knowledge.context(db, user, text)
+    library = knowledge.context(db, user, look)
     if library:
         context = f"{context}\n\n{library}" if context else library
-    instruction = chat_instruction(text)
+    instruction = chat_instruction(look)
     if ANSWERS_RULE in instruction:
         before = reuse.id if reuse is not None else None
         q = select(Message).where(Message.conversation_id == conv.id, Message.sender == "assistant")
@@ -275,9 +409,20 @@ def chat_reply(db: Session, user: User, conv: Conversation, text: str, context: 
         questions = numbered_questions(earlier.content) if earlier is not None else []
         if len(questions) >= 2:
             return reply_stream(db, user, conv, text, context=context, instruction=instruction, reuse=reuse,
-                                pieces=_solve_each(llm, user, questions), llm=llm)
+                                pieces=_solve_each(llm, user, questions), llm=llm, lane="question")
+    # The same first question asked again (a class all asking "what is osmosis?"): the answer
+    # already written, for a day. Only for a chat's first question, with nothing private or attached.
+    first = db.scalar(select(func.count(Message.id)).where(Message.conversation_id == conv.id,
+                                                           Message.sender == "assistant")) == 0
+    ck = (fair.key(look, llm.model, "student" if user.role == "student" else "staff")
+          if first and reuse is None and not access.context and not attached and not library else None)
+    hit = fair.saved(ck)
+    if hit:
+        return reply_stream(db, user, conv, text, context=context, reuse=reuse, pieces=_say(hit))
+    longest = get_settings().student_max_tokens if user.role == "student" else CHAT_MAX_TOKENS
     return reply_stream(db, user, conv, text, context=context, instruction=instruction,
-                        max_tokens=CHAT_MAX_TOKENS, reuse=reuse, llm=llm)
+                        max_tokens=min(CHAT_MAX_TOKENS, longest), reuse=reuse, llm=llm,
+                        on_answer=(lambda a: fair.save(ck, a)) if ck else None)
 
 
 def chat_instruction(question: str) -> str:
@@ -373,6 +518,7 @@ def reply_stream(
     system: str | None = None,
     on_answer=None,
     llm=None,
+    lane: str | None = "auto",
 ) -> StreamingResponse:
     """Saves the user's message, then streams the model's reply as SSE.
 
@@ -383,7 +529,11 @@ def reply_stream(
     that label: small models sometimes carry on into unrelated text.
     With `reuse`, an existing user message is answered again (regenerate).
     `system` replaces the person's own system prompt (a shared answer is written without their
-    name); `on_answer(text)` is called with the finished answer (to save a shared answer)."""
+    name); `on_answer(text)` is called with the finished answer (to save a shared answer).
+    `lane`: the model queue this answer waits in (fair.py): "question", "plan", or None for an
+    answer written in code; "auto" means "question" when the model writes it."""
+    if lane == "auto":
+        lane = "question" if pieces is None else None
     needs_title = conv.title == "New conversation"
     if reuse is not None:
         user_msg = reuse
@@ -422,15 +572,36 @@ def reply_stream(
     prompt = [ChatMessage("system", sys)] + [
         ChatMessage(
             "assistant" if m.sender == "assistant" else "user",
-            _as_model_text(m) if m.id == latest_ctx else m.content,
+            _as_model_text(m) if m.id == latest_ctx else
+            m.content if m.id == user_msg.id else _short_history(m.content, m.sender),
         )
         for m in history
     ]
     conv_id, user_msg_id, title, user_text = conv.id, user_msg.id, conv.title, user_msg.content
     llm = llm or get_llm()
+    uid = user.id
 
     async def events():
         yield _sse({"type": "start", "user_message_id": user_msg_id, "title": title, "conversation_id": conv_id})
+        if lane is None:
+            async for e in answer_events():
+                yield e
+            return
+        fair.start(uid)
+        try:
+            async for ahead in fair.wait(lane):  # many people at once: wait for a place, and say so
+                yield _sse({"type": "status", "text": (
+                    f"Many people are asking right now: {ahead} ahead of you. Your answer starts soon..."
+                    if ahead > 1 else "Many people are asking right now: you are next...")})
+            try:
+                async for e in answer_events():
+                    yield e
+            finally:
+                fair.release(lane)
+        finally:
+            fair.finish(uid)
+
+    async def answer_events():
         parts: list[str] = []
         try:
             source = pieces() if pieces is not None else llm.stream_chat(prompt, max_tokens=max_tokens)

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BackLink from '../components/BackLink.vue'
 import { onMounted, ref } from 'vue'
 import { api } from '../lib/api'
 import { downloadFile, FORMAT_LABEL, prettySize, type MadeFile } from '../lib/files'
@@ -30,6 +31,7 @@ onMounted(load)
 
 <template>
   <div class="page">
+    <BackLink />
     <div class="page-head">
       <div>
         <h1>My files</h1>

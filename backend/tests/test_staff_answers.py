@@ -20,7 +20,8 @@ def test_subject_teachers_exact(client):
     assert "- Mwebaze Brighton" in a and "Sserugo" not in a and a.count("Kinobe") == 1
     m = ask("which teachers teach maths?")
     assert "- Sserugo Moses" in m and "does not list a head of the Mathematics department" in m
-    assert ask("who is the HOD of physics").endswith(sa.SOURCE) and "**Kinobe Umar**" in ask("who is the HOD of physics")
+    said = ask("who is the HOD of physics")
+    assert "**Kinobe Umar**" in said and "staff page (stmark" not in said
     assert "Ssebazira Ben" in ask("ent teachers")
 
 
@@ -60,3 +61,21 @@ def test_chat_answers_without_the_model_for_every_role(client):
                                 json={"content": "tell me teachers for physics"}))
         said = "".join(e.get("text", "") for e in ev if e["type"] == "delta")
         assert "- Mwebaze Brighton" in said and client.fake.last_prompt is None  # no model call
+
+
+def test_owners_are_the_directors(client):
+    """'Who owns the school' names the two directors from the Board Members page, in code."""
+    from app.models import SchoolFact
+    seed_staff()
+    with dbmod.new_session() as s:
+        for n, role in [("Omuk. DG Daniel Mukasa Ddamulira", "Director"), ("Canon Alice Ddamulira", "Director"),
+                        ("Rtn. Geofrey kulubya", "Current Chairman, Board of Governors")]:
+            s.add(SchoolFact(kind="board", title=n, text=f"{n}: {role} (Board of Governors).", url="https://stmark.sc.ug/board-members"))
+        s.commit()
+    for q in ("who owens the school", "who owns the school?", "who is the owner of St. Mark's", "who are the directors of the school"):
+        a = ask(q)
+        assert "**Omuk. DG Daniel Mukasa Ddamulira** (Director)" in a and "**Canon Alice Ddamulira** (Director)" in a, q
+        assert "kulubya" not in a
+    assert "owned by" in ask("who owns the school") and "owned by" in ask("who owens the school")
+    assert ask("who is the director of studies o level") is None or "Ddamulira" not in ask("who is the director of studies o level")
+    assert ask("who is the DOS") is None or "Ddamulira" not in ask("who is the DOS")

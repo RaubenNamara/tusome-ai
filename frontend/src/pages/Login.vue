@@ -49,10 +49,8 @@ async function submit() {
 
 <template>
   <div class="login-page">
-    <div v-if="viaTusome" class="card login-card">
-      <div class="brand big">Tusome <span>AI</span></div>
-      <p class="status-line"><span class="spinner"></span>Signing you in through Tusome...</p>
-    </div>
+    <!-- Passing straight through to Tusome: nothing to show. -->
+    <div v-if="viaTusome"></div>
     <form v-else class="card login-card" @submit.prevent="submit">
       <div class="brand big">Tusome <span>AI</span></div>
       <p class="muted">Tusome AI test accounts</p>

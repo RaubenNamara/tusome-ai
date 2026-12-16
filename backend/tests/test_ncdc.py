@@ -78,7 +78,9 @@ def test_lesson_plan_follows_ncdc_layout_and_curriculum(client):
     # Theme, topic and competency come from the curriculum, not the model.
     assert grid["Theme:"] == "Mechanics and Properties of Matter"
     assert grid["Topic:"] == "Turning Effects of Forces, Centre of Gravity and Stability"
-    assert grid["Competency:"].startswith("The learner should be able to investigate the relation")
+    assert "Competency:" not in grid  # under the table, as the school writes it
+    assert "Competency: The learner should be able to investigate the relation" in text
+    assert "References: Lower Secondary Curriculum (LSC) Physics Syllabus" in text
     for heading in ("Generic Skill(s)", "Value(s)", "Cross-cutting Issue(s)", "Key Learning Outcome(s)",
                     "Learning Phases and Activities", "Sample Assessment Strategy (Triangulation)"):
         assert heading in text
@@ -124,32 +126,43 @@ def test_teacher_gets_ncdc_plan_in_chat(client):
     assert r.status_code == 200
 
 
-def test_scheme_of_work_uses_curriculum_topics(client):
+SCHEME_TOPIC = {"periods": 12, "weeks": 1,
+                "outcomes": ["Explain pressure in solids and liquids (u, s)", "apply pressure to everyday devices (u, gs)"],
+                "resources": ["Chalkboard illustrations", "charts showing a hydraulic press"],
+                "methods": ["Group work will be used to develop team work as learners discuss pressure."]}
+
+
+def test_scheme_of_work_follows_the_school_template(client):
     seed_curriculum()
     h = login(client, "tea")
-    row = {"sub_topic": "s", "learning_outcomes": "lo", "activities": "a", "skills_values": "sv",
-           "materials": "m", "assessment": "as"}
-    client.fake.json_reply = {"subject": "x", "class_name": "x", "term": "x", "rows": [
-        {"topic": "Pressure in Solids and Fluids", **row}, {"topic": "Pressure in Solids and Fluids", **row},
-        {"topic": "Reflection of Light by Curved Surfaces", **row}]}
-    f = make(client, h, template="scheme_of_work", format="xlsx", prompt="S.2 physics term 2, 3 weeks")[-1]["file"]
-    rows = client.fake.last_schema["properties"]["rows"]
-    assert rows["minItems"] == rows["maxItems"] == 3
-    assert rows["items"]["properties"]["topic"]["enum"] == ["Pressure in Solids and Fluids", "Reflection of Light by Curved Surfaces"]
-    from openpyxl import load_workbook
-
-    wb = load_workbook(io.BytesIO(client.get(f["download"], headers=h).content))
-    details, plan = wb.worksheets
-    assert details["A1"].value == "Subject:" and details["B1"].value == "Physics" and details["D2"].value == "Term 2"
-    assert [c.value for c in plan[1]] == ncdc.SCHEME_COLUMNS
-    assert plan["A4"].value == 3 and plan["B4"].value == "Light" and plan["E2"].value.startswith("explain pressure")
-    assert "NCDC Lower Secondary Curriculum Physics Syllabus" in plan["K2"].value
-    # A wide table prints on a landscape page.
-    pdf = make(client, h, template="scheme_of_work", format="pdf", prompt="S.2 physics term 2, 3 weeks")[-1]["file"]
+    client.fake.json_reply = {"subject": "x", "class_name": "x", "term": "x", "topics": [
+        {"topic": "Pressure in Solids and Fluids", **SCHEME_TOPIC},
+        {"topic": "Reflection of Light by Curved Surfaces", **SCHEME_TOPIC, "weeks": 2, "periods": 20}]}
+    f = make(client, h, template="scheme_of_work", format="docx",
+             prompt="S.2 physics term 2 2026, from week 3, my name is Okello John")[-1]["file"]
+    items = client.fake.last_schema["properties"]["topics"]
+    assert items["minItems"] == items["maxItems"] == 2
+    assert items["items"]["properties"]["topic"]["enum"] == ["Pressure in Solids and Fluids", "Reflection of Light by Curved Surfaces"]
+    tables, text = docx_text(client.get(f["download"], headers=h).content)
+    # The subject, term and year above one table, a row per topic, as in the school's chemistry scheme.
+    assert "Name of teacher: Okello John" in text and "Class: S.2" in text
+    assert "Subject: PHYSICS" in text and "Term: TWO" in text and "YEAR: 2026" in text
+    assert tables[0] == ["WEEK", "PERIOD", "TOPIC", "COMPETENCY", "LEARNING OUTCOMES", "RESOURCES", "METHODOLOGY",
+                         "REFERENCES", "Remarks"]
+    first, second = tables[1], tables[2]
+    # Week 3 of term 2 2026 (term begins Monday 18 May): 1 to 5 June.
+    assert first[0].split("\n") == ["Week 3", "6/1/2026", "TO", "6/5/2026"] and first[1] == "12"
+    assert first[2] == "Pressure in Solids and Fluids" and first[3].startswith("The learner should be able to explain pressure")
+    assert first[4].startswith("The learner should be able to;\n- explain pressure") and "- apply pressure" in first[4]
+    assert first[5].startswith("-Chalkboard illustrations") and first[6].startswith("Learner centered method")
+    assert "• Group work will be used" in first[6] and "NCDC Learners' book" in first[7] and first[8] == ""
+    assert second[0].startswith("Weeks 4 - 5")  # the next topic takes two weeks
+    # The PDF prints across a landscape page.
+    pdf = make(client, h, template="scheme_of_work", format="pdf", prompt="S.2 physics term 2")[-1]["file"]
     import fitz
 
-    page = fitz.open(stream=client.get(pdf["download"], headers=h).content, filetype="pdf")[0]
-    assert page.rect.width > page.rect.height
+    doc = fitz.open(stream=client.get(pdf["download"], headers=h).content, filetype="pdf")
+    assert doc[0].rect.width > doc[0].rect.height and "LEARNING OUTCOMES" in doc[0].get_text()
 
 
 def test_details_come_from_the_request():
@@ -195,14 +208,14 @@ def test_plan_is_written_part_by_part(client):
             me = s.query(User).filter_by(username="tea").one()
             return [p async for p in ncdc.make_stream(Streamer(reply), s, me, what, request)]
 
-    row = {"sub_topic": "s", "learning_outcomes": "lo", "activities": "a", "skills_values": "sv", "materials": "m", "assessment": "as"}
-    scheme = {"subject": "x", "class_name": "x", "term": "x", "rows": [{"topic": "Pressure in Solids and Fluids", **row}] * 3}
-    pieces = asyncio.run(collect("scheme_of_work", scheme, "S.2 physics term 2, 3 weeks"))
-    # The heading at once, then the details with week 1, then each further week as it is written.
-    assert pieces[0].startswith("# ") and len(pieces) == 4 and all(isinstance(p, str) for p in pieces)
-    assert pieces[2].strip().startswith("| 2 |") and pieces[3].strip().startswith("| 3 |")
+    scheme = {"subject": "x", "class_name": "x", "term": "x", "topics": [
+        {"topic": "Pressure in Solids and Fluids", **SCHEME_TOPIC}, {"topic": "Reflection of Light by Curved Surfaces", **SCHEME_TOPIC}]}
+    pieces = asyncio.run(collect("scheme_of_work", scheme, "S.2 physics term 2"))
+    # The heading at once, then each topic (each of its learning outcomes) as it is written.
+    assert pieces[0].startswith("# ") and len(pieces) >= 3 and all(isinstance(p, str) for p in pieces)
+    assert "| Pressure in Solids and Fluids |" in "".join(pieces[1:3]) and "| Reflection of Light by Curved Surfaces |" not in pieces[1]
     with dbmod.new_session() as s:
-        assert "".join(pieces) == ncdc.scheme_md(scheme, ncdc.scheme_context(s, s.query(__import__("app.models", fromlist=["User"]).User).filter_by(username="tea").one(), "S.2 physics term 2, 3 weeks")[1])
+        assert "".join(pieces) == ncdc.scheme_md(scheme, ncdc.scheme_context(s, s.query(__import__("app.models", fromlist=["User"]).User).filter_by(username="tea").one(), "S.2 physics term 2")[1])
     # Phase minutes that do not add up are shown as written, then the finished plan replaces them.
     lesson = {**LESSON, "phases": [{**ph, "minutes": 10} for ph in LESSON["phases"]]}
     pieces = asyncio.run(collect("lesson_plan", lesson, "S.2 physics lesson plan on stability, 80 minutes"))
@@ -216,3 +229,174 @@ def test_partial_json():
     assert ncdc.partial_json('{"a": "x", "rows": [{"b": 1}, {"b": 2') == {"a": "x", "rows": [{"b": 1}]}
     assert ncdc.partial_json('{"a": "x}{", "rows": [') is None
     assert ncdc.partial_json('{"rows": [{"b": "q\\"}"}]}') == {"rows": [{"b": 'q"}'}]}
+
+
+def test_misspelt_requests_and_roman_classes():
+    """'scheem of work for ict si term one' is a scheme request for S.1 ICT, Term 1."""
+    from app.ai import ncdc
+    r = ncdc.read_request("create for me scheem of work for ict si term one according ncdc")
+    assert ncdc.wants("create for me scheem of work for ict si term one according ncdc") == "scheme_of_work"
+    assert (r.subject, r.class_level, r.term) == ("ICT", "S.1", "Term 1")
+    assert ncdc.wants("write a lession plan for physics s.3") == "lesson_plan"
+    assert ncdc.read_request("lesson plan S.IV biology").class_level == "S.4"
+    assert ncdc.read_request("scheme of work senior two maths").class_level == "S.2"
+    assert ncdc.wants("what is a scheme of work?") is None
+
+
+def test_spelling_fix_reads_school_words():
+    """Misspelt school words are read as meant; real words, maths and unknown names stay as typed."""
+    import random
+    from app import db as dbmod
+    from app.ai import spelling
+    with dbmod.new_session() as s:
+        assert spelling.fix(s, "create for me scheem of work for ict") == "create for me scheme of work for ict"
+        assert spelling.fix(s, "who teachs phyiscs") == "who teaches physics"
+        assert spelling.fix(s, "who is the burser") == "who is the bursar"
+        assert spelling.fix(s, "explain photosynthsis") == "explain photosynthesis"
+        for same in ("solve 2x + 3 = 7", "who is Nakato Sarah", "I want to learn about cells"):
+            assert spelling.fix(s, same) == same
+    rng = random.Random(1)
+    bad = spelling.typo("Who teaches physics at the school?", rng)
+    assert bad != "Who teaches physics at the school?" and len(bad.split()) == 6
+
+
+def test_follow_up_after_a_plan_makes_another_with_the_given_name(client):
+    seed_curriculum()
+    h = login(client, "tea")
+    client.fake.json_reply = LESSON
+    conv = client.post("/api/conversations", headers=h).json()
+    events(client.post(f"/api/conversations/{conv['id']}/messages", headers=h,
+                       json={"content": "generate for me a lesson plan for physics s.2"}))
+    ev = events(client.post(f"/api/conversations/{conv['id']}/messages", headers=h,
+                            json={"content": "generate for phsics s.2 , my name is Namara rauben"}))
+    answer = next(e for e in ev if e["type"] == "done") and "".join(e["text"] for e in ev if e["type"] == "delta")
+    assert "LESSON PLAN" in answer and "| Teacher: | Namara Rauben |" in answer
+    # A real question after a plan is still a question.
+    assert ncdc.follow_up("what is a competency?", answer) is None
+    assert ncdc.follow_up("generate for physics s.2", "The answer is 5.") is None
+
+
+def test_bare_generate_for_a_class_is_a_lesson_plan_with_the_given_name(client):
+    seed_curriculum()
+    h = login(client, "tea")
+    client.fake.json_reply = LESSON
+    conv = client.post("/api/conversations", headers=h).json()  # a new chat: nothing before it
+    ev = events(client.post(f"/api/conversations/{conv['id']}/messages", headers=h,
+                            json={"content": "generate for phsics s.2 , my name is Namara rauben"}))
+    answer = "".join(e["text"] for e in ev if e["type"] == "delta")
+    assert "LESSON PLAN" in answer and "| Teacher: | Namara Rauben |" in answer
+    assert ncdc.wants("generate questions for physics s.2") is None
+    from app.ai import staff_answers
+    with dbmod.new_session() as db:
+        assert staff_answers.answer(db, "hello, my name is Kinobe Umar") is None
+
+
+def _say(client, h, conv, text):
+    ev = events(client.post(f"/api/conversations/{conv['id']}/messages", headers=h, json={"content": text}))
+    return "".join(e["text"] for e in ev if e["type"] == "delta")
+
+
+def test_teacher_changes_the_scheme_columns_in_chat(client):
+    seed_curriculum()
+    h = login(client, "tea")
+    client.fake.json_reply = {"subject": "x", "class_name": "x", "term": "x", "topics": [
+        {"topic": "Pressure in Solids and Fluids", **SCHEME_TOPIC}]}
+    conv = client.post("/api/conversations", headers=h).json()
+    assert "| LEARNING OUTCOMES |" in _say(client, h, conv, "scheme of work for S.2 physics term 2")
+    # Remove one column, add one the AI fills and one left blank, set the methods: the scheme is written again.
+    client.fake.json_reply = {"subject": "x", "class_name": "x", "term": "x", "topics": [{"topic": "Pressure in Solids and Fluids",
+        **SCHEME_TOPIC, "extra_1": "Quiz on pressure"}]}
+    answer = _say(client, h, conv, "remove the remarks column")
+    assert "Saved for your schemes of work" in answer and "| Remarks |" not in answer and "SCHEME OF WORK" in answer
+    answer = _say(client, h, conv, "add a column for assessment")
+    assert "| ASSESSMENT |" in answer.upper() and "Quiz on pressure" in answer
+    props = client.fake.last_schema["properties"]["topics"]["items"]["properties"]
+    assert "extra_1" in props
+    answer = _say(client, h, conv, "methodology: discussion, group work")
+    assert "• Discussion<br>• Group work" in answer and "• Group work will be used" not in answer
+    # Kept for the next scheme, in a new chat, and in the Word download.
+    conv2 = client.post("/api/conversations", headers=h).json()
+    answer = _say(client, h, conv2, "scheme of work for S.2 physics term 2")
+    assert "| Remarks |" not in answer and "Quiz on pressure" in answer
+    f = make(client, h, template="scheme_of_work", format="docx", prompt="S.2 physics term 2")[-1]["file"]
+    tables, _ = docx_text(client.get(f["download"], headers=h).content)
+    assert "Remarks" not in tables[0] and any("ASSESSMENT" in c.upper() for c in tables[0])
+    # Back to the school's layout.
+    assert "school's layout" in _say(client, h, conv2, "reset the scheme of work layout")
+    assert "| Remarks |" in _say(client, h, conv2, "scheme of work for S.2 physics term 2")
+
+
+def test_teacher_changes_lesson_plan_sections_and_questions_are_left_alone(client):
+    seed_curriculum()
+    h = login(client, "tea")
+    client.fake.json_reply = {**LESSON, "extra_1": "Learners copy the diagram of a see-saw."}
+    conv = client.post("/api/conversations", headers=h).json()
+    assert "**Value(s):**" in _say(client, h, conv, "lesson plan for S.2 physics on stability")
+    answer = _say(client, h, conv, "remove the values section")
+    assert "LESSON PLAN" in answer and "**Value(s):**" not in answer
+    answer = _say(client, h, conv, "add a section for homework")
+    assert "**Homework:** Learners copy the diagram" in answer
+    # A question about methods is not a layout change.
+    client.fake.reply = "Group work suits practical lessons."
+    assert "Saved" not in _say(client, h, conv, "what methods are best for physics?")
+
+
+def test_a_change_that_matches_nothing_says_so(client):
+    seed_curriculum()
+    h = login(client, "tea")
+    client.fake.json_reply = {"subject": "x", "class_name": "x", "term": "x", "topics": [
+        {"topic": "Pressure in Solids and Fluids", **SCHEME_TOPIC}]}
+    conv = client.post("/api/conversations", headers=h).json()
+    _say(client, h, conv, "scheme of work for S.2 physics term 2")
+    client.fake.reply = "Saved for your schemes of work: removed VALUES."  # what a model might make up
+    answer = _say(client, h, conv, "remove the values column")
+    assert answer.startswith("Nothing changed") and "Remarks" in answer
+
+
+def test_asking_for_more_topics_in_a_term(client):
+    seed_curriculum()
+    h = login(client, "tea")
+    one = {"subject": "x", "class_name": "x", "term": "x", "topics": [{"topic": "Turning Effects of Forces, Centre of Gravity and Stability", **SCHEME_TOPIC}]}
+    client.fake.json_reply = one
+    conv = client.post("/api/conversations", headers=h).json()
+    assert "Turning Effects" in _say(client, h, conv, "scheme of work for S.2 physics term 1")
+    # Term 1 has one topic: the next ones in the curriculum come first, then the model adds the rest.
+    client.fake.json_reply = {"subject": "x", "class_name": "x", "term": "x", "topics": [
+        {"topic": "Turning Effects of Forces, Centre of Gravity and Stability", **SCHEME_TOPIC},
+        {"topic": "Pressure in Solids and Fluids", **SCHEME_TOPIC},
+        {"topic": "Reflection of Light by Curved Surfaces", **SCHEME_TOPIC},
+        {"topic": "Simple Machines", "competency": "use simple machines to make work easier", **SCHEME_TOPIC}]}
+    answer = _say(client, h, conv, "now i want to have like 4 topics in one term")
+    items = client.fake.last_schema["properties"]["topics"]
+    assert items["minItems"] == items["maxItems"] == 4
+    prompt = client.fake.last_prompt[0].content
+    assert "PRESSURE" in prompt.upper() and "REFLECTION" in prompt.upper() and "1 more" in prompt
+    assert "**Term:** ONE" in answer and "Simple Machines" in answer and "website" not in answer
+
+
+def test_scheme_year_and_term_dates():
+    t = ("Week 1 2/9/2026 TO 2/13/202 these are wrong start from term one and it usually startes in early feb and "
+         "change to 2027. scheme of work for s.2 physics term one 2026")
+    assert ncdc.scheme_year(t) == 2027  # the year asked for, not the one inside a pasted date
+    assert str(ncdc.term_start(t, 2027, "Term 1")) == "2027-02-08"  # the same week as 2026's Term I
+    assert str(ncdc.term_start("term starts on 3rd February", 2027, "Term 1")) == "2027-02-01"  # its Monday
+    assert ncdc._week_cell(3, 1, ncdc.term_start("", 2026, "Term 1")) == "*Week 3*<br>2/23/2026<br>TO<br>2/27/2026"
+
+
+def test_layout_and_plan_changes_from_the_real_chat(client):
+    seed_curriculum()
+    h = login(client, "tea")
+    client.fake.json_reply = {"subject": "x", "class_name": "x", "term": "x", "topics": [
+        {"topic": "Pressure in Solids and Fluids", **SCHEME_TOPIC}]}
+    conv = client.post("/api/conversations", headers=h).json()
+    _say(client, h, conv, "scheme of work for S.2 physics term 2")
+    # A heading pasted over three lines is one column, left blank for the teacher.
+    answer = _say(client, h, conv, "now add another column called EVIDENCE OF\nACHIEVEMENT\nThe learner is able to:")
+    assert "| EVIDENCE OF ACHIEVEMENT (The learner is able to:) |" in answer
+    answer = _say(client, h, conv, "well add it after methodology")
+    assert "| METHODOLOGY | EVIDENCE OF ACHIEVEMENT (The learner is able to:) | REFERENCES |" in answer
+    # A change to the year is a change to the plan, and keeps the class and subject asked for at the start.
+    answer = _say(client, h, conv, "ok now change year to 2028")
+    assert "**YEAR:** 2028" in answer and "**Subject:** PHYSICS" in answer and "**Class:** S.2" in answer
+    answer = _say(client, h, conv, "i mean this Week 1 2/8/2027 TO 2/12/2027")
+    assert "**Subject:** PHYSICS" in answer and "**Class:** S.2" in answer

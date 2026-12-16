@@ -3,11 +3,21 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { loadModels, models, pickModel, pickedModel } from '../lib/models'
 
 const open = ref(false)
+// The list opens downwards when there is room below the button (the box in the middle of the screen,
+// before the first message), otherwise upwards, so no choice is ever cut off at the bottom.
+const up = ref(true)
+const MENU_HEIGHT = 300 // about three choices with their descriptions
 const root = ref<HTMLElement | null>(null)
 const current = computed(() => pickedModel())
 
 function toggle() {
   open.value = !open.value
+  // Before the first message the box sits in the middle: the list drops down, as in other chat apps.
+  if (open.value && root.value) {
+    const r = root.value.getBoundingClientRect()
+    const below = window.innerHeight - r.bottom
+    up.value = below < MENU_HEIGHT && r.top > below
+  }
   if (open.value) loadModels() // fresh "running" states each time the list opens
 }
 
@@ -30,12 +40,10 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', away))
 <template>
   <div v-if="models.list.length > 1" ref="root" class="model-picker">
     <button type="button" class="mp-button" :aria-expanded="open" title="Choose the AI model" @click="toggle" @keydown.esc="open = false">
-      <span class="mp-dot" :data-key="current?.key"></span>
-      {{ current?.name ?? 'Model' }}
-      <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="mp-name"><span v-if="/^Tusome\s/i.test(current?.name ?? '')" class="mp-pre">Tusome </span>{{ (current?.name ?? 'Model').replace(/^Tusome\s+/i, '') }}</span>
+      <svg class="mp-chev" :class="{ flip: open }" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
-    <div v-if="open" class="mp-menu" role="listbox">
-      <p class="mp-head">Choose a model</p>
+    <div v-if="open" class="mp-menu" :class="{ down: !up }" role="listbox">
       <button
         v-for="m in models.list"
         :key="m.key"
@@ -46,7 +54,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', away))
         :class="{ on: m.key === models.picked, off: m.available === false }"
         @click="choose(m.key)"
       >
-        <span class="mp-dot" :data-key="m.key"></span>
+        <span class="mp-icon" :data-key="m.key" aria-hidden="true"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8L12 2zm6 11l.9 2.6 2.6.9-2.6.9L18 20l-.9-2.6-2.6-.9 2.6-.9L18 13z" /></svg></span>
         <span class="mp-text">
           <span class="mp-name">{{ m.name }}<span v-if="m.default" class="mp-tag">Default</span></span>
           <span class="mp-desc">{{ m.description }}</span>
@@ -61,32 +69,36 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', away))
 <style scoped>
 .model-picker { position: relative; }
 .mp-button {
-  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px;
-  border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--ink-2);
-  font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 10px;
+  border: 0; border-radius: 10px; background: transparent; color: var(--ink);
+  font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; transition: background 0.15s;
 }
-.mp-button:hover { border-color: var(--line-strong); color: var(--ink); }
-.mp-button:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--brand-soft); }
-.mp-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--brand); flex: none; }
-.mp-dot[data-key='swift'] { background: #d97706; }
-.mp-dot[data-key='scholar'] { background: #4f46e5; }
+.mp-button:hover { background: var(--hover); }
+.mp-button:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--brand-soft); }
+.mp-chev { color: var(--muted); transition: transform 0.2s; transform: rotate(180deg); }
+.mp-chev.flip { transform: none; }
 .mp-menu {
-  position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 30; width: 300px; padding: 6px;
-  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow-pop);
+  position: absolute; bottom: calc(100% + 8px); right: 0; z-index: 30; width: 260px; max-height: 340px; overflow-y: auto; padding: 5px;
+  background: var(--menu-bg, var(--panel)); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-pop);
+  animation: mp-in 0.16s ease both; transform-origin: bottom right;
 }
-.mp-head { margin: 4px 8px 6px; font-size: 11.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.mp-menu.down { bottom: auto; top: calc(100% + 8px); transform-origin: top right; }
+@keyframes mp-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
 .mp-item {
-  display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: var(--r-sm);
-  background: none; text-align: left; font: inherit; color: var(--ink); cursor: pointer;
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 10px;
+  background: none; text-align: left; font: inherit; color: var(--ink); cursor: pointer; transition: background 0.12s;
 }
-.mp-item .mp-dot { margin-top: 6px; }
-.mp-item:hover { background: var(--brand-softer); }
-.mp-item.on { background: var(--brand-soft); }
+.mp-item:hover { background: var(--hover); }
+.mp-item.on { background: var(--hover); }
 .mp-item.off .mp-name, .mp-item.off .mp-desc { color: var(--muted); }
-.mp-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-.mp-name { font-size: 13.5px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
-.mp-tag { font-size: 10.5px; font-weight: 600; color: var(--brand); background: var(--brand-softer); border: 1px solid var(--brand-soft); border-radius: 999px; padding: 0 6px; }
-.mp-desc { font-size: 12.5px; color: var(--ink-2); line-height: 1.35; }
-.mp-warn { font-size: 11.5px; color: var(--danger); }
-.mp-check { color: var(--brand); margin-top: 2px; flex: none; }
+.mp-icon { width: 24px; height: 24px; flex: none; border-radius: 50%; display: grid; place-items: center; color: #fff; background: var(--brand); }
+.mp-icon[data-key='swift'] { background: #d97706; }
+.mp-icon[data-key='scholar'] { background: #4f46e5; }
+.mp-text { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.mp-name { font-size: 13.5px; font-weight: 550; display: flex; align-items: center; gap: 6px; }
+.mp-tag { font-size: 10px; font-weight: 600; color: var(--muted); border: 1px solid var(--line-strong); border-radius: 999px; padding: 0 6px; }
+.mp-desc { font-size: 11.5px; color: var(--muted); line-height: 1.3; }
+.mp-warn { font-size: 11px; color: var(--danger); }
+.mp-check { color: var(--ink-2); flex: none; }
+@media (prefers-reduced-motion: reduce) { .mp-menu { animation: none; } }
 </style>

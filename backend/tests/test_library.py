@@ -1,3 +1,5 @@
+from app.models import User
+from sqlalchemy import select
 """The admin dashboard: models people choose, library files and taught answers."""
 
 import io
@@ -60,16 +62,18 @@ def docx(paragraphs):
 def test_models_listed_and_admin_can_rename(client):
     hs, ha = login(client, "stu"), login(client, "adm")
     names = [m["name"] for m in client.get("/api/models", headers=hs).json()]
-    assert names == ["Tusome Swift", "Tusome Classic", "Tusome Scholar"]
+    assert names == ["Tusome Swift", "Tusome Classic", "Tusome Scholar"]  # every model, students too
+    staff = [m["name"] for m in client.get("/api/models", headers=login(client, "tea")).json()]
+    assert staff == ["Tusome Swift", "Tusome Classic", "Tusome Scholar"]
     assert client.patch("/api/admin/models/swift", headers=hs, json={"name": "X"}).status_code == 403
     r = client.patch("/api/admin/models/swift", headers=ha, json={"name": "Haraka", "description": "Quick"})
     assert r.status_code == 200 and r.json()["name"] == "Haraka"
     # The default cannot be switched off; another model must be made the default first.
-    assert client.patch("/api/admin/models/classic", headers=ha, json={"enabled": False}).status_code == 400
-    client.patch("/api/admin/models/swift", headers=ha, json={"default": True})
-    assert client.patch("/api/admin/models/classic", headers=ha, json={"enabled": False}).status_code == 200
+    assert client.patch("/api/admin/models/swift", headers=ha, json={"enabled": False}).status_code == 400
+    client.patch("/api/admin/models/classic", headers=ha, json={"default": True})
+    assert client.patch("/api/admin/models/swift", headers=ha, json={"enabled": False}).status_code == 200
     listed = client.get("/api/models", headers=hs).json()
-    assert [m["key"] for m in listed] == ["swift", "scholar"] and listed[0]["default"]
+    assert [m["key"] for m in listed] == ["classic", "scholar"] and listed[0]["default"]
 
 
 def test_chosen_model_answers(client):
@@ -82,15 +86,21 @@ def test_chosen_model_answers(client):
         with new_session() as s:
             assert model_choice.llm_for(model_choice.choose(s, "swift")).model == "tusome-swift"
             assert model_choice.llm_for(model_choice.choose(s, "scholar")).model == "tusome-scholar"
-            assert model_choice.llm_for(model_choice.choose(s, None)) is real  # the default
-            assert model_choice.llm_for(model_choice.choose(s, "nonsense")) is real
-            s.get(model_choice.AiModel, "swift").enabled = False
+            assert model_choice.llm_for(model_choice.choose(s, "classic")) is real
+            assert model_choice.llm_for(model_choice.choose(s, None)).model == "tusome-swift"  # the default
+            assert model_choice.llm_for(model_choice.choose(s, "nonsense")).model == "tusome-swift"
+            stu = s.scalar(select(User).where(User.username == "stu"))
+            tea = s.scalar(select(User).where(User.username == "tea"))
+            # every model is open to students too (STAFF_ONLY is empty)
+            assert model_choice.choose(s, "scholar", stu).key == "scholar"
+            assert model_choice.choose(s, "scholar", tea).key == "scholar"
+            s.get(model_choice.AiModel, "classic").enabled = False
             s.commit()
-            assert model_choice.llm_for(model_choice.choose(s, "swift")) is real  # switched off: default
+            assert model_choice.choose(s, "classic").key == "swift"  # switched off: the default
     finally:
         set_llm(fake)
     # Sending with a model name works end to end (the fake engine stands in for all of them).
-    said, ev = ask(client, login(client, "stu"), "What is photosynthesis?", model="scholar")
+    said, ev = ask(client, login(client, "tea"), "What is photosynthesis?", model="scholar")
     assert said == "Photosynthesis makes food." and ev[-1]["type"] in ("done", "title")
 
 
@@ -247,10 +257,31 @@ def test_train_without_search_model_fails_cleanly(client, monkeypatch):
     upload(client, ha, "a.txt", b"The canteen opens at 10:30 am.")
     client.post("/api/admin/training", headers=ha, json={})
     run = client.get("/api/admin/training", headers=ha).json()["runs"][0]
-    assert run["state"] == "failed" and "not running" in run["error"]
+    assert run["state"] == "failed" and "did not answer" in run["error"]
     # Words still find it.
     said, _ = ask(client, login(client, "stu"), "When does the canteen open?")
     assert "10:30" in client.fake.last_prompt[-1].content
+
+
+def test_clear_training_runs(client, monkeypatch):
+    """Runs can be cleared one by one, only the stopped ones, or all; never by students."""
+    def down(texts, timeout=60):
+        raise knowledge.EmbedUnavailable("down")
+
+    monkeypatch.setattr(knowledge, "embed", down)
+    ha, hs = login(client, "adm"), login(client, "stu")
+    upload(client, ha, "a.txt", b"The canteen opens at 10:30 am.")
+    for _ in range(3):
+        client.post("/api/admin/training", headers=ha, json={"full": True})
+    runs = client.get("/api/admin/training", headers=ha).json()["runs"]
+    assert len(runs) == 3
+    assert client.delete(f"/api/admin/training/runs/{runs[0]['id']}", headers=hs).status_code == 403
+    left = client.delete(f"/api/admin/training/runs/{runs[0]['id']}", headers=ha).json()["runs"]
+    assert [r["id"] for r in left] == [r["id"] for r in runs[1:]]
+    assert client.delete("/api/admin/training/runs?which=failed", headers=ha).json()["runs"] == []
+    client.post("/api/admin/training", headers=ha, json={"full": True})
+    assert client.delete("/api/admin/training/runs?which=all", headers=ha).json()["runs"] == []
+    assert client.delete("/api/admin/training/runs/999999", headers=ha).status_code == 404
 
 
 def test_pronunciation_list(client):

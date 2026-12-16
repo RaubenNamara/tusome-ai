@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BackLink from '../components/BackLink.vue'
 import { onMounted, ref, watch } from 'vue'
 import { api, auth, ROLE_LABEL, type Role } from '../lib/api'
 import { formatAnswer } from '../lib/format'
@@ -58,6 +59,7 @@ onMounted(load)
 
 <template>
   <div class="page">
+    <BackLink />
     <div class="page-head">
       <h1>Answer review</h1>
       <button v-if="auth.user?.role === 'admin'" class="secondary" @click="exportData">Download training data</button>

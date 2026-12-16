@@ -1,17 +1,33 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from 'vue-router'
-import { watch } from 'vue'
+import { computed, watch } from 'vue'
 import { auth, clearSession, embedded, ROLE_LABEL } from './lib/api'
 import { assistant, loadAssistant } from './lib/assistant'
+import { tellParent } from './lib/parent'
 import { theme, toggleDark } from './lib/theme'
 
 const route = useRoute()
 const router = useRouter()
+// The chat screen has everything in its side bar (like other chat apps): no top bar there.
+const onChat = computed(() => route.path === '/' || route.path.startsWith('/c/'))
 
 // Which assistant (Akili, Hekima, Kiongozi, Busara) comes from the user's role on the server.
 watch(
   () => auth.user?.id,
   (id) => (id ? loadAssistant() : (assistant.info = null)),
+  { immediate: true },
+)
+
+// Inside Tusome: tell the page around this frame once the assistant is on screen, so it can stop
+// its "Opening..." and show the frame (the sign-in steps before it are never seen).
+let told = false
+watch(
+  () => [auth.user?.id, route.path] as const,
+  ([id, path]) => {
+    if (told || !id || !embedded.on || ['/sso', '/login', '/tutor'].includes(path)) return
+    told = true
+    tellParent('ready')
+  },
   { immediate: true },
 )
 
@@ -22,15 +38,15 @@ function signOut() {
 </script>
 
 <template>
-  <div class="shell" :class="{ embedded: embedded.on }">
+  <div class="shell" :class="{ embedded: embedded.on, 'chat-route': onChat }">
     <!-- Inside Tusome: only a slim bar with the assistant's name (Tusome's own bar is above it). -->
-    <header v-if="auth.user && embedded.on && route.path !== '/sso' && route.path !== '/tutor'" class="topbar slim">
+    <header v-if="auth.user && embedded.on && !onChat && route.path !== '/sso' && route.path !== '/tutor'" class="topbar slim">
       <nav>
         <RouterLink to="/" :class="{ on: route.path === '/' || route.path.startsWith('/c/') }">{{ assistant.info?.name ?? 'Assistant' }}</RouterLink>
         <RouterLink v-if="auth.user.can_dashboard" to="/admin" :class="{ on: route.path === '/admin' }">Dashboard</RouterLink>
       </nav>
     </header>
-    <header v-else-if="auth.user && route.path !== '/login' && route.path !== '/sso' && route.path !== '/tutor'" class="topbar">
+    <header v-else-if="auth.user && !onChat && route.path !== '/login' && route.path !== '/sso' && route.path !== '/tutor'" class="topbar">
       <RouterLink to="/" class="brand">Tusome <span>AI</span></RouterLink>
       <nav>
         <RouterLink to="/" :class="{ on: route.path === '/' || route.path.startsWith('/c/') }">{{ assistant.info?.name ?? 'Assistant' }}</RouterLink>

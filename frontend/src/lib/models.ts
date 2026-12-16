@@ -11,7 +11,8 @@ export interface ModelChoice {
   loaded?: boolean
 }
 
-const KEY = 'tusome_ai_model'
+// v2 (2026-12-16): everyone starts on the school's default again (Swift); an older pick is not kept
+const KEY = 'tusome_ai_model_v2'
 
 export const models = reactive<{ list: ModelChoice[]; picked: string | null }>({
   list: [],

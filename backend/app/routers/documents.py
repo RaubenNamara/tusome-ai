@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import Conversation, Document, Message, Role, User
 from ..security import current_user
+from ..ai import model_choice
 from ..ai.assistants import assistant_for
 from .chat import _own_current, reply_stream
 
@@ -345,7 +346,9 @@ def explain_stream(db: Session, user: User, *, mode: str, selection: str, contex
         conv = Conversation(user_id=user.id, title=new_title[:200], kind="note", assistant=assistant_for(user).key)
         db.add(conv)
         db.flush()
+    # the school's default model (Swift unless an admin changed it), like the chat
     return reply_stream(db, user, conv, content, context=context, instruction=instruction,
+                        llm=model_choice.llm_for(model_choice.default_model(db, user)),
                         max_tokens=MAX_TOKENS.get(mode), pieces=pieces, system=system, on_answer=on_answer,
                         end_after=f"{labels['example']}:" if labels else None,
                         # Explain buttons and lesson parts stand on their own; typed follow-up

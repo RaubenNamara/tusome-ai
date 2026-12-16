@@ -19,13 +19,22 @@ from ..models import AiModel
 
 # The first time the table is empty. Names and descriptions can be changed on the dashboard.
 DEFAULTS = [
-    dict(key="swift", name="Tusome Swift", model="tusome-swift", sort=1,
-         description="Fastest replies, for short everyday questions"),
-    dict(key="classic", name="Tusome Classic", model="tusome-classic", sort=2, is_default=True,
-         description="Good answers at a good speed (recommended)"),
+    dict(key="swift", name="Tusome Swift", model="tusome-swift", sort=1, is_default=True,
+         description="Fastest replies, for everyday questions (recommended)"),
+    dict(key="classic", name="Tusome Classic", model="tusome-classic", sort=2,
+         description="Fuller answers, a little slower"),
     dict(key="scholar", name="Tusome Scholar", model="tusome-scholar", sort=3,
          description="The most careful answers, but slower"),
 ]
+
+
+# Models kept from students. Empty since 2026-12-16: the school wants Scholar for everyone (it is
+# slower, but the fair queue in fair.py keeps the shared server moving). Put "scholar" back to hide it.
+STAFF_ONLY: set[str] = set()
+
+
+def allowed(m: AiModel, user=None) -> bool:
+    return m.enabled and not (user is not None and user.role == "student" and m.key in STAFF_ONLY)
 
 
 def seed(db: Session) -> None:
@@ -39,18 +48,19 @@ def all_models(db: Session) -> list[AiModel]:
     return list(db.scalars(select(AiModel).order_by(AiModel.sort, AiModel.name)))
 
 
-def default_model(db: Session) -> AiModel | None:
-    rows = [m for m in all_models(db) if m.enabled]
+def default_model(db: Session, user=None) -> AiModel | None:
+    rows = [m for m in all_models(db) if allowed(m, user)]
     return next((m for m in rows if m.is_default), rows[0] if rows else None)
 
 
-def choose(db: Session, key: str | None) -> AiModel | None:
-    """The model a person picked, or the default when the pick is unknown or switched off."""
+def choose(db: Session, key: str | None, user=None) -> AiModel | None:
+    """The model a person picked, or the default when the pick is unknown, switched off or not
+    theirs to use (Scholar for a student)."""
     if key:
         m = db.get(AiModel, key)
-        if m is not None and m.enabled:
+        if m is not None and allowed(m, user):
             return m
-    return default_model(db)
+    return default_model(db, user)
 
 
 def make_default(db: Session, key: str) -> None:

@@ -50,7 +50,7 @@ def to_spec(raw: dict) -> dict:
     }
 
 # Flat, distinct colours (Tusome green first); no gradients.
-PALETTE = ["#0d7a5f", "#e0a106", "#3b6fd8", "#c2410c"]
+PALETTE = ["#0f2563", "#e0a106", "#3b6fd8", "#c2410c"]  # school navy first
 
 
 def numbers_in(text: str) -> set[float]:

@@ -188,3 +188,16 @@ def test_student_list_stays_refused_even_with_school_facts(client):
     ev = events(client.post(f"/api/conversations/{conv['id']}/messages", headers=h,
                             json={"content": "list all the students in the school"}))
     assert "not available to your account" in "".join(e.get("text", "") for e in ev if e["type"] == "delta")
+
+
+def test_a_task_set_in_the_school_is_not_a_question_about_the_school():
+    from app.ai.school_info import about_school
+
+    q = ("Scenario: The school's Security Committee is concerned that intruders sometimes hide behind the gate "
+         "in the evening. As S1 Physics student design a simple device that uses plane mirrors to help the "
+         "gatekeeper see around the gate. Draw and label your design, then explain how it works.")
+    assert not about_school(q)
+    assert not about_school("Calculate the pressure at the bottom of the school water tank")
+    for q in ["what are the school fees for boarders", "who is the head teacher of the school",
+              "when does term two start", "what is the school motto"]:
+        assert about_school(q), q

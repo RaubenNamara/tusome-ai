@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BackLink from '../components/BackLink.vue'
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, auth, isStaff, type Note } from '../lib/api'
@@ -54,6 +55,7 @@ onMounted(load)
 
 <template>
   <div class="page">
+    <BackLink />
     <div class="page-head">
       <h1>Notes</h1>
       <button class="primary" @click="showForm = !showForm">{{ showForm ? 'Close' : 'Add a note' }}</button>

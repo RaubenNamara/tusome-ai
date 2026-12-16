@@ -13,3 +13,4 @@ voices/*.onnx
 voices/*.onnx.json
 backend/storage/
 !models/presets.ini
+frontend/tsconfig.tsbuildinfo

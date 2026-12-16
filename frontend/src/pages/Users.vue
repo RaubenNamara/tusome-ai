@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BackLink from '../components/BackLink.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { api, auth, ROLE_LABEL, type Role, type User } from '../lib/api'
 
@@ -48,6 +49,7 @@ onMounted(load)
 
 <template>
   <div class="page">
+    <BackLink />
     <h1>Users</h1>
     <form class="card form-row" @submit.prevent="create">
       <label>Username<input v-model="form.username" required minlength="3" pattern="[A-Za-z0-9_.\-]+" /></label>

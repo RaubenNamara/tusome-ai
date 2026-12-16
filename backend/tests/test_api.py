@@ -66,6 +66,9 @@ def client(tmp_path, monkeypatch):
     dbmod.configure("sqlite://")
     dbmod.create_tables()
     login_limiter._fails.clear()
+    from app.ai import fair
+
+    fair.clear()  # saved answers, queues and limits from an earlier test
     with dbmod.new_session() as s:
         for name, role in [("stu", "student"), ("stu2", "student"), ("tea", "teacher"), ("adm", "admin")]:
             s.add(User(username=name, full_name=f"{name.title()} Person", role=role, password_hash=hash_password("Password1")))
@@ -270,3 +273,12 @@ def test_numbered_questions():
 
     qs = numbered_questions("Intro\n1. Solve x + 1 = 2.\n2) Find the derivative of\n   f(x) = x^2.\n- a note\n10. State two uses of water.")
     assert qs == [("1", "Solve x + 1 = 2."), ("2", "Find the derivative of f(x) = x^2."), ("10", "State two uses of water.")]
+
+
+def test_misspelt_scheme_request_is_refused_for_students(client):
+    """'scheem of work' is still a scheme of work: students get the refusal, not a model answer."""
+    hs = login(client, "stu")
+    cid = client.post("/api/conversations", headers=hs, json={}).json()["id"]
+    r = client.post(f"/api/conversations/{cid}/messages", headers=hs, json={"content": "create for me scheem of work for ict si term one"})
+    said = "".join(e.get("text", "") for e in events(r))
+    assert "Schemes of work are prepared by teachers" in said

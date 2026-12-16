@@ -64,8 +64,21 @@ _STOP = set(
 )
 
 
+# A school task, not a question about the school: an activity of integration or exam item set
+# "in the school" ("The school's Security Committee is concerned ... design a device"). The school
+# is only its setting, so the website's facts are not sent with it.
+_TASK = re.compile(r"\b(scenario|design|draw|sketch|calculate|derive|prove|construct|"
+                   r"as an? (s\.?\s?[1-6]|senior \w+|\w+ (student|learner))|you are (an? )?(student|learner))\b", re.I)
+
+
+def is_task(question: str) -> bool:
+    return len(question) > 280 or bool(_TASK.search(question))
+
+
 def about_school(question: str) -> bool:
-    return bool(_ABOUT_SCHOOL.search(question))
+    """A question asking about the school itself (fees, leaders, dates, rules). Tusome AI is mostly
+    for subject content, so only a short, direct question counts, never a task set in the school."""
+    return len(question) <= 200 and bool(_ABOUT_SCHOOL.search(question)) and not is_task(question)
 
 
 # Ways of writing the same thing, made one before matching.
@@ -420,6 +433,8 @@ def school_context(db: Session, question: str, previous: str | list[str] | None 
 
     previous: the user's last questions in the conversation, newest first. A short follow-up to a
     school question ("and chemistry?", "then geog", "then tell me for history") counts as one too."""
+    if is_task(question):  # an exercise or scenario set in a school: subject content only
+        return None
     asks = about_school(question) or names_someone(db, question)
     earlier = [previous] if isinstance(previous, str) else list(previous or [])
     previous = None
@@ -450,5 +465,7 @@ def school_context(db: Session, question: str, previous: str | list[str] | None 
         "only from this information, in your own words. If the answer is not here, say you do not have that "
         "information and suggest contacting the school office (details below); never guess names, dates, fees "
         "or figures. When you list people, list every one given, once: no summary sentence that names them "
-        "again. Call people by name or title, not he or she.\n\n" + cards
+        "again. Call people by name or title, not he or she. For anything else (lessons, subjects, topics, "
+        "schemes, teaching), ignore this information and answer from your own knowledge; never say the "
+        "website does not list it.\n\n" + cards
     )

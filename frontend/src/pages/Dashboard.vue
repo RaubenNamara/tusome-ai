@@ -277,7 +277,8 @@ function ftTrain() {
 }
 const ftEstimate = computed(() => {
   const m = ftModel.value
-  const steps = Math.ceil((ft.value?.examples ?? 0) / (m?.batch ?? 4)) * ftEpochs.value
+  // About half the questions are also trained misspelt ("phyiscs"), so about 1.5 times the examples.
+  const steps = Math.ceil(((ft.value?.examples ?? 0) * 1.5) / (m?.batch ?? 4)) * ftEpochs.value
   const min = Math.max(3, Math.round((steps * (m?.step_s ?? 18)) / 60) + 3)
   return min < 60 ? `${min} minutes` : `${(min / 60).toFixed(1)} hours`
 })
@@ -377,6 +378,21 @@ async function patchFile(f: LibFile, change: Partial<LibFile>) {
 async function renameFile(f: LibFile) {
   const t = prompt('Name of this file in the library', f.title)?.trim()
   if (t && t !== f.title) await patchFile(f, { title: t })
+}
+
+const failedRuns = computed(() => (training.value?.runs ?? []).filter((r) => r.state !== 'done' && r.state !== 'running').length)
+
+async function clearRun(id?: number, which: 'all' | 'failed' = 'all') {
+  const ask = id ? 'Clear this run from the list?'
+    : which === 'failed' ? 'Clear every run that stopped?' : 'Clear the whole list of training runs?'
+  if (!confirm(`${ask} Only the record goes. What Tusome AI has learned stays.`)) return
+  try {
+    training.value = await api<Training>(id ? `/api/admin/training/runs/${id}` : `/api/admin/training/runs?which=${which}`,
+      { method: 'DELETE' })
+    say(id ? 'Run cleared' : which === 'failed' ? 'Stopped runs cleared' : 'List cleared')
+  } catch (e) {
+    fail(e)
+  }
 }
 
 async function removeFile(f: LibFile) {
@@ -852,7 +868,8 @@ onBeforeUnmount(() => {
               <h2 class="card-title">Fine-tune the models</h2>
               <p class="muted small">Puts your school's knowledge into the models themselves: Tusome Swift and Tusome Classic are trained
                 on your questions and answers (LoRA), and from then on everyone who picks them gets the trained version. The original
-                files are kept, so you can go back at any time.</p>
+                files are kept, so you can go back at any time. About half the questions are also trained misspelt ("phyiscs",
+                "scheem of work"), so the models learn to read questions typed in a hurry.</p>
               <p class="ft-safe small">
                 <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
                 Only material for <b>everyone</b> is trained in. Staff-only files and answers (marking guides, answer keys) are never put
@@ -1010,7 +1027,13 @@ onBeforeUnmount(() => {
           puts the material for everyone into Swift and Classic themselves.
         </p>
 
-        <h2 class="sec-title">Training runs</h2>
+        <div class="runs-head">
+          <h2 class="sec-title">Training runs</h2>
+          <div v-if="training?.runs.some((r) => r.state !== 'running')" class="runs-clear">
+            <button v-if="failedRuns" class="link danger" @click="clearRun(undefined, 'failed')">Clear stopped runs ({{ failedRuns }})</button>
+            <button class="link danger" @click="clearRun(undefined, 'all')">Clear all</button>
+          </div>
+        </div>
         <p v-if="!training?.runs.length" class="muted">No training yet.</p>
         <ul class="runs">
           <li v-for="(r, i) in training?.runs ?? []" :key="r.id" class="run" :data-state="r.state" :style="{ '--i': i }">
@@ -1023,6 +1046,7 @@ onBeforeUnmount(() => {
               <span v-if="r.error" class="bad small">{{ r.error }}</span>
             </div>
             <div v-if="r.state === 'running'" class="run-bar"><span :style="{ width: `${r.total ? (r.done / r.total) * 100 : 0}%` }"></span></div>
+            <button v-else class="link danger run-x" title="Clear this run from the list" @click="clearRun(r.id)">Clear</button>
           </li>
         </ul>
       </section>
@@ -1433,6 +1457,10 @@ button.big:hover:not(:disabled) { transform: translateY(-2px); }
 .train-nums { display: flex; gap: 18px; margin-top: 16px; font-size: 13.5px; color: var(--muted); }
 .train-nums b { color: var(--ink); font-size: 16px; margin-right: 3px; }
 .sec-title { font-size: 16px; margin: 26px 0 12px; }
+.runs-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.runs-clear { display: flex; gap: 16px; }
+.run-x { opacity: 0.55; transition: opacity 0.2s; }
+.run:hover .run-x, .run-x:focus-visible { opacity: 1; }
 .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
 .step { margin: 0; padding: 18px; }
 .step h3 { margin: 10px 0 6px; font-size: 15px; }

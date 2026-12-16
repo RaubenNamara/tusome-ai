@@ -19,7 +19,7 @@ from ..ai import finetune, knowledge, model_choice, pronounce
 from ..ai.school_info import STAFF_DATA
 from ..db import get_db, new_session
 from ..models import (AiModel, Conversation, KnowledgeChunk, KnowledgeDoc, Message, Role, SchoolFact,
-                      FinetuneExample, FinetuneRun, Pronunciation, TaughtAnswer, User, utcnow)
+                      FinetuneExample, FinetuneRun, Pronunciation, TaughtAnswer, TrainingRun, User, utcnow)
 from ..security import audit, current_user, require_roles
 
 router = APIRouter(tags=["dashboard"])
@@ -33,9 +33,10 @@ AUDIENCES = ("everyone", "staff")
 
 # --------------------------------------------------------------------------- models
 @router.get("/api/models")
-def models_to_choose(_: User = Depends(current_user), db: Session = Depends(get_db)):
-    """The models under the message box: switched-on ones, with whether each is running."""
-    return [model_choice.describe(m) for m in model_choice.all_models(db) if m.enabled]
+def models_to_choose(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """The models under the message box: switched-on ones this person may use, with whether each
+    is running."""
+    return [model_choice.describe(m) for m in model_choice.all_models(db) if model_choice.allowed(m, user)]
 
 
 class ModelPatch(BaseModel):
@@ -385,6 +386,37 @@ def train_now(body: TrainIn, request: Request, tasks: BackgroundTasks, admin: Us
     tasks.add_task(knowledge.train, run.id)
     return knowledge.training_status(db)
 
+
+
+@router.delete("/api/admin/training/runs/{run_id}")
+def forget_run(run_id: int, request: Request, admin: User = Depends(admin_only), db: Session = Depends(get_db)):
+    """Clear one run from the history. What was learned stays: this is only the record of the run."""
+    run = db.get(TrainingRun, run_id)
+    if run is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    if run.state == "running":
+        raise HTTPException(status.HTTP_409_CONFLICT, "This run is still training")
+    db.delete(run)
+    audit(db, "training_run_cleared", admin, request, target_id=run_id)
+    db.commit()
+    return knowledge.training_status(db)
+
+
+@router.delete("/api/admin/training/runs")
+def forget_runs(request: Request, which: str = "all", admin: User = Depends(admin_only),
+                db: Session = Depends(get_db)):
+    """Clear the history: which=failed only the stopped runs, which=all every finished run."""
+    if which not in ("all", "failed"):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "which must be all or failed")
+    q = select(TrainingRun).where(TrainingRun.state != "running")
+    if which == "failed":
+        q = q.where(TrainingRun.state.not_in(("done",)))
+    runs = db.scalars(q).all()
+    for r in runs:
+        db.delete(r)
+    audit(db, "training_runs_cleared", admin, request, which=which, count=len(runs))
+    db.commit()
+    return knowledge.training_status(db)
 
 # ---------------------------------------------------------------- pronunciation (how the voice says words)
 class SayIn(BaseModel):

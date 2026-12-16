@@ -115,12 +115,20 @@ def parse(md: str) -> list[Block]:
     return blocks
 
 
+def span_from(row: list[str]) -> int | None:
+    """In a form table, a row like | Topic: | value | | | runs its value across the rest of
+    the row: the column its value starts in, or None."""
+    if len(row) > 2 and row[0].strip().endswith(":") and row[1].strip() and not any(c.strip() for c in row[2:]):
+        return 1
+    return None
+
+
 def is_form(rows: list[list[str]]) -> bool:
     """Every row is Label: | value (| Label: | value ...)."""
     width = len(rows[0]) if rows else 0
     return width >= 2 and width % 2 == 0 and all(
-        row[c].strip().endswith(":") for row in rows for c in range(0, width, 2)
-    )
+        row[c].strip().endswith(":") for row in rows if span_from(row) is None for c in range(0, width, 2)
+    ) and any(span_from(row) is None for row in rows)
 
 
 def col_weights(rows: list[list[str]], form: bool = False) -> list[float]:
@@ -190,4 +198,4 @@ def inline_runs(text: str) -> list[tuple[str, bool, bool]]:
 
 
 def plain(text: str) -> str:
-    return "".join(t for t, _, _ in inline_runs(text))
+    return "".join(t for t, _, _ in inline_runs(text)).replace("<br>", "\n")

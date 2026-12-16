@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api, auth, streamPost, type Conversation, type Message, type StreamEvent } from '../lib/api'
+import { api, auth, clearSession, embedded, ROLE_LABEL, streamPost, type Conversation, type Message, type StreamEvent } from '../lib/api'
+import { theme, toggleDark } from '../lib/theme'
 import { assistant } from '../lib/assistant'
 import { formatAnswer } from '../lib/format'
 import { useLiveSpeech } from '../lib/liveSpeech'
@@ -32,12 +33,22 @@ const messages = ref<ChatMessage[]>([])
 const draft = ref('')
 const sending = ref(false)
 const error = ref('')
-const modelOnline = ref<boolean | null>(null)
 const thread = ref<HTMLElement | null>(null)
 const input = ref<HTMLTextAreaElement | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
 const attached = ref<Attached[]>([])
-const search = ref('')
+// The chat list: open beside the chat on wide screens (it can be hidden, like other chat apps, and
+// that choice is remembered); on phones a drawer that slides in over the chat.
+const SIDE_KEY = 'tusome-ai:side'
+const narrow = () => window.matchMedia('(max-width: 760px)').matches
+const sideOpen = ref(!narrow() && localStorage.getItem(SIDE_KEY) !== 'closed')
+function toggleSide() {
+  sideOpen.value = !sideOpen.value
+  if (!narrow()) localStorage.setItem(SIDE_KEY, sideOpen.value ? 'open' : 'closed')
+}
+function closeOnPhone() {
+  if (narrow()) sideOpen.value = false
+}
 const renaming = ref<number | null>(null)
 const renameText = ref('')
 const editing = ref<number | null>(null)
@@ -56,13 +67,13 @@ const STARTERS: Record<string, { title: string; text: string }[]> = {
     { title: 'Explain a topic', text: 'Explain photosynthesis in simple words' },
     { title: 'Practise', text: 'Give me 5 practice questions on simultaneous equations' },
     { title: 'Compare', text: 'Distinguish between weathering and erosion.' },
-    { title: 'My notes', text: 'Which notes do I have?' },
+    { title: 'Revise', text: 'Summarise the main points of the water cycle for revision' },
   ],
   teacher: [
     { title: 'Scheme of work', text: 'Draft a Term 1 scheme of work outline for S.2 Biology, 12 teaching weeks' },
     { title: 'Lesson plan', text: 'Write a lesson plan on the structure of the atom for S.1' },
     { title: 'Questions', text: 'Make 10 multiple-choice questions on the water cycle' },
-    { title: 'My notes', text: 'Which notes do I have?' },
+    { title: 'Marking guide', text: 'Write a marking guide for a 10-mark question on photosynthesis' },
   ],
   hod: [
     { title: 'Review queue', text: 'How many answers are waiting for review?' },
@@ -79,10 +90,9 @@ const STARTERS: Record<string, { title: string; text: string }[]> = {
 }
 const starters = computed(() => STARTERS[auth.user?.role ?? 'student'] ?? STARTERS.student)
 
-// Sidebar: search, then group by age like a chat app.
+// Sidebar: grouped by age like a chat app.
 const groups = computed(() => {
-  const q = search.value.trim().toLowerCase()
-  const list = conversations.value.filter((c) => !q || c.title.toLowerCase().includes(q))
+  const list = conversations.value
   const now = new Date()
   const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
   const day = 864e5
@@ -110,6 +120,7 @@ async function loadConversations() {
 }
 
 async function loadMessages(id: number | null) {
+  typingIdx.value = -1
   player.stop()
   live.stop()
   messages.value = []
@@ -125,13 +136,78 @@ async function loadMessages(id: number | null) {
   }
 }
 
-async function checkModel() {
-  try {
-    modelOnline.value = (await api<{ model: { online: boolean } }>('/api/health')).model.online
-  } catch {
-    modelOnline.value = false
-  }
+// ---- Typing: an answer appears letter by letter as it is written, never in jumps. Parts that come
+// whole (a week of a scheme of work, a lesson-plan phase) are typed out too, and a table grows row by
+// row with its lines (a half-typed row is closed off so it shows as a row, not as raw text).
+const typingIdx = ref(-1)
+const typedLen = ref(0)
+let typedAcc = 0
+let typingRaf = 0
+let typingLast = 0
+const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+function startTyping(i: number) {
+  if (calm) return
+  typingIdx.value = i
+  typedLen.value = typedAcc = 0
+  typingLast = performance.now()
+  if (!typingRaf) typingRaf = requestAnimationFrame(typeTick)
 }
+function typeTick(now: number) {
+  typingRaf = 0
+  const m = messages.value[typingIdx.value]
+  if (!m) {
+    typingIdx.value = -1
+    return
+  }
+  const target = m.content.length
+  if (typedAcc > target) typedAcc = target
+  const dt = Math.min(0.1, (now - typingLast) / 1000)
+  typingLast = now
+  const backlog = target - typedAcc
+  if (backlog > 0) {
+    // Steady when the text keeps pace, quicker when a big part has just arrived.
+    typedAcc = Math.min(target, typedAcc + Math.max(70, backlog / 2.2) * dt)
+    const n = Math.floor(typedAcc)
+    if (n !== typedLen.value) {
+      typedLen.value = n
+      scrollDown()
+    }
+  }
+  if (typedAcc >= target && !sending.value) {
+    typingIdx.value = -1
+    return
+  }
+  typingRaf = requestAnimationFrame(typeTick)
+}
+/** What is on screen for message i: all of it, or as much as has been typed so far. */
+function shownText(m: Message, i: number): string {
+  return i === typingIdx.value ? closeTable(m.content.slice(0, typedLen.value)) : m.content
+}
+/** A table being typed: its last row is closed off with empty cells; before its header line and the
+ *  line under it are complete, the table is held back. */
+function closeTable(md: string): string {
+  const lines = md.split('\n')
+  const isRow = (l: string) => l.trimStart().startsWith('|')
+  if (!isRow(lines[lines.length - 1])) return md
+  let s = lines.length - 1
+  while (s > 0 && isRow(lines[s - 1])) s--
+  const table = lines.slice(s)
+  const pipes = (l: string) => (l.match(/\|/g) ?? []).length
+  const cols = pipes(table[0]) - 1
+  const sepDone = table.length >= 2 && /^\s*\|(\s*:?-+:?\s*\|)+\s*$/.test(table[1]) && pipes(table[1]) - 1 === cols
+  if (cols < 1 || !sepDone) {
+    return lines.slice(0, s).join('\n')
+  }
+  if (table.length > 2) {
+    let last = table[table.length - 1].trimEnd()
+    if (!last.endsWith('|') || last === '|') last += ' |'
+    while (pipes(last) - 1 < cols) last += ' |'
+    lines[lines.length - 1] = last
+  }
+  return lines.join('\n')
+}
+
+const currentTitle = computed(() => conversations.value.find((c) => c.id === currentId.value)?.title ?? '')
 
 function onScroll() {
   const el = thread.value
@@ -145,11 +221,16 @@ function scrollDown(force = false) {
   })
 }
 
+// More than one line typed: the box opens up, the text on top and the buttons under it (as ChatGPT does).
+const multi = ref(false)
+
 function grow() {
   const el = input.value
   if (!el) return
   el.style.height = 'auto'
   el.style.height = `${Math.min(el.scrollHeight, 220)}px`
+  if (!draft.value) multi.value = false
+  else if (el.scrollHeight > 40 || draft.value.includes('\n')) multi.value = true
 }
 
 /** Streams one answer: optionally shows the user's message first. */
@@ -168,6 +249,7 @@ async function runStream(path: string, body: unknown, userText: string | null, f
   const reply = messages.value[messages.value.length - 1]
   const idx = messages.value.length - 1
   const liveOwner = `c-${idx}`
+  startTyping(idx)
   if (speakLive.value) live.start(liveOwner, () => live.stop())
   atBottom.value = true
   scrollDown(true)
@@ -211,12 +293,25 @@ async function runStream(path: string, body: unknown, userText: string | null, f
     working.value = ''
     abort = null
     loadConversations()
-    checkModel()
+    if (queued.value) {
+      const next = queued.value
+      queued.value = null
+      nextTick(() => send(next))
+    }
   }
 }
 
+// A message sent while an answer is still being written waits here and goes when it finishes.
+const queued = ref<string | null>(null)
+
 async function send(text?: string) {
   const content = (text ?? draft.value).trim()
+  if (content && sending.value && text === undefined && !attached.value.length) {
+    queued.value = queued.value ? `${queued.value}\n${content}` : content
+    draft.value = ''
+    nextTick(grow)
+    return
+  }
   if (!content || sending.value || attached.value.some((a) => a.uploading)) return
   let id = currentId.value
   if (id === null) {
@@ -330,7 +425,13 @@ async function remove(c: Conversation) {
   await loadConversations()
 }
 
+function signOut() {
+  clearSession()
+  router.push('/login')
+}
+
 function newChat() {
+  closeOnPhone()
   router.push('/')
   nextTick(() => input.value?.focus())
 }
@@ -359,10 +460,10 @@ watch(
 onMounted(() => {
   loadConversations()
   loadMessages(currentId.value)
-  checkModel()
   input.value?.focus()
 })
 onBeforeUnmount(() => {
+  cancelAnimationFrame(typingRaf)
   stop()
   player.stop()
   live.stop()
@@ -370,14 +471,47 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="chat-layout">
-    <aside class="sidebar">
-      <button class="new-chat" @click="newChat">
-        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+  <div class="chat-layout" :class="{ 'side-closed': !sideOpen }">
+    <div class="side-backdrop" @click="sideOpen = false"></div>
+    <aside class="sidebar" :aria-hidden="!sideOpen" :style="{ '--ai': assistant.info?.color || 'var(--brand)' }">
+      <div class="side-top">
+        <span class="side-brand">
+          <span class="side-mark" :style="{ background: assistant.info?.color }" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8L12 2zm6 11l.9 2.6 2.6.9-2.6.9L18 20l-.9-2.6-2.6-.9 2.6-.9L18 13zM6 15l.7 1.8 1.8.7-1.8.7L6 20l-.7-1.8-1.8-.7 1.8-.7L6 15z" /></svg></span>
+          <span class="side-brand-text"><b>{{ assistant.info?.name ?? 'Tusome AI' }}</b><small>Your AI assistant</small></span>
+        </span>
+        <button class="icon-btn side-hide" title="Hide the side bar" aria-label="Hide the side bar" @click="toggleSide">
+          <svg class="side-x" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <svg class="side-panel" viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 4.5v15" stroke="currentColor" stroke-width="1.8"/></svg>
+        </button>
+      </div>
+      <button class="side-new" @click="newChat">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 20h8M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
         New chat
       </button>
-      <input v-model="search" class="side-search" type="search" placeholder="Search chats" />
-      <div class="conv-scroll">
+      <nav class="side-nav">
+        <RouterLink class="side-item" to="/create">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          Create
+        </RouterLink>
+        <RouterLink class="side-item" to="/files">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 7h7l2 2h9v10H3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          My files
+        </RouterLink>
+        <RouterLink v-if="auth.user?.role === 'admin' || auth.user?.role === 'hod'" class="side-item" to="/review">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 12l4 4 10-10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Review
+        </RouterLink>
+        <RouterLink v-if="auth.user?.can_dashboard" class="side-item" to="/admin">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 4h7v7H4z M13 4h7v4h-7z M13 10h7v10h-7z M4 13h7v7H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          Dashboard
+        </RouterLink>
+        <RouterLink v-if="auth.user?.role === 'admin'" class="side-item" to="/admin/users">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="9" cy="9" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 19c.8-3 3-4.5 5.5-4.5s4.7 1.5 5.5 4.5 M16 6.5a3 3 0 0 1 0 5.5 M18 14.8c1.3.7 2.2 2.1 2.5 4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          Users
+        </RouterLink>
+      </nav>
+      <div v-if="groups.length" class="side-label">Chats</div>
+      <div class="conv-scroll" @click="(e) => (e.target as HTMLElement).closest('a') && closeOnPhone()">
         <div v-for="g in groups" :key="g.label" class="conv-group">
           <div class="conv-group-label">{{ g.label }}</div>
           <ul class="conv-list">
@@ -391,7 +525,7 @@ onBeforeUnmount(() => {
                 @keydown.esc="renaming = null"
                 @blur="saveRename(c)"
               />
-              <RouterLink v-else :to="`/c/${c.id}`" :title="c.title" @dblclick.prevent="startRename(c)">{{ c.title }}</RouterLink>
+              <RouterLink v-else :to="`/c/${c.id}`" :title="c.title" @dblclick.prevent="startRename(c)"><svg class="conv-ico" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H10l-4 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg><span class="conv-title">{{ c.title }}</span></RouterLink>
               <span class="conv-actions">
                 <button class="mini" title="Rename" @click="startRename(c)">
                   <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
@@ -403,51 +537,39 @@ onBeforeUnmount(() => {
             </li>
           </ul>
         </div>
-        <p v-if="!groups.length" class="muted small side-empty">{{ search ? 'No chats match.' : 'No chats yet.' }}</p>
+        <p v-if="!groups.length" class="muted small side-empty">Your chats will appear here.</p>
       </div>
-      <nav class="side-links">
-        <RouterLink to="/notes">
-          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M5 4h10l4 4v12H5z M15 4v4h4 M8 12h8 M8 16h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
-          Notes
+      <div v-if="!embedded.on" class="side-foot">
+        <RouterLink to="/account" class="side-me" title="Your account">
+          <span class="side-avatar">{{ firstName.charAt(0) }}</span>
+          <span class="side-me-text"><b>{{ auth.user?.full_name }}</b><small>{{ ROLE_LABEL[auth.user?.role ?? 'student'] }}</small></span>
         </RouterLink>
-        <RouterLink to="/create">
-          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-          Create
-        </RouterLink>
-        <RouterLink to="/files">
-          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M3 7h7l2 2h9v10H3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
-          My files
-        </RouterLink>
-        <RouterLink v-if="auth.user?.role === 'admin' || auth.user?.role === 'hod'" to="/review">
-          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M5 12l4 4 10-10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          Review
-        </RouterLink>
-        <RouterLink v-if="auth.user?.can_dashboard" to="/admin">
-          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M4 4h7v7H4z M13 4h7v4h-7z M13 10h7v10h-7z M4 13h7v7H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
-          Dashboard
-        </RouterLink>
-        <RouterLink v-if="auth.user?.role === 'admin'" to="/admin/users">
-          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="9" cy="9" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 19c.8-3 3-4.5 5.5-4.5s4.7 1.5 5.5 4.5 M16 6.5a3 3 0 0 1 0 5.5 M18 14.8c1.3.7 2.2 2.1 2.5 4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-          Users
-        </RouterLink>
-      </nav>
-      <div class="model-status" :data-online="modelOnline">
-        <span class="dot"></span>
-        {{ modelOnline === null ? 'Checking model...' : modelOnline ? 'AI models online' : 'Models offline' }}
+        <button class="icon-btn" :title="theme.dark ? 'Switch to light' : 'Switch to dark'" :aria-label="theme.dark ? 'Switch to light' : 'Switch to dark'" @click="toggleDark">
+          <svg v-if="theme.dark" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <svg v-else viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        </button>
+        <button class="icon-btn" title="Sign out" aria-label="Sign out" @click="signOut">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
       </div>
     </aside>
 
-    <section class="chat">
+    <section class="chat" :class="{ start: !messages.length }">
+      <header class="chat-head">
+        <button v-if="!sideOpen" class="icon-btn" title="Show the chat list" aria-label="Show the chat list" @click="toggleSide">
+          <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 4.5v15" stroke="currentColor" stroke-width="1.8"/></svg>
+        </button>
+        <button v-if="!sideOpen" class="icon-btn" title="New chat" aria-label="New chat" @click="newChat">
+          <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M12 20h8M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <span v-if="currentTitle" class="chat-title">{{ currentTitle }}</span>
+      </header>
       <div ref="thread" class="thread" @scroll="onScroll" @click="onThreadClick">
         <div v-if="!messages.length" class="empty">
-          <div class="empty-logo" :style="{ background: assistant.info?.color, boxShadow: `inset 0 0 0 12px ${assistant.info?.color}, inset 0 0 0 22px #fff` }"></div>
-          <h2>Hi {{ firstName }}, I'm {{ assistant.info?.name ?? 'Tusome AI' }}</h2>
-          <div class="starter-grid">
-            <button v-for="s in starters" :key="s.title" class="starter-card" @click="send(s.text)">
-              <strong>{{ s.title }}</strong>
-              <span>{{ s.text }}</span>
-            </button>
-          </div>
+          <h1 class="hero">
+            <span class="hero-mark" :style="{ color: assistant.info?.color }" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8L12 2zm6 11l.9 2.6 2.6.9-2.6.9L18 20l-.9-2.6-2.6-.9 2.6-.9L18 13zM6 15l.7 1.8 1.8.7-1.8.7L6 20l-.7-1.8-1.8-.7 1.8-.7L6 15z" /></svg></span>
+            Meet {{ assistant.info?.name ?? 'Tusome AI' }}, your personal AI assistant
+          </h1>
         </div>
 
         <div class="thread-inner">
@@ -472,15 +594,18 @@ onBeforeUnmount(() => {
             </template>
 
             <template v-else>
-              <div class="ai-avatar" :title="assistant.info?.name" :style="{ background: assistant.info?.color, boxShadow: `inset 0 0 0 8px ${assistant.info?.color}, inset 0 0 0 14px #fff` }" aria-hidden="true"></div>
+              <div class="ai-avatar" :title="assistant.info?.name" :style="{ background: assistant.info?.color }" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8L12 2zm6 11l.9 2.6 2.6.9-2.6.9L18 20l-.9-2.6-2.6-.9 2.6-.9L18 13zM6 15l.7 1.8 1.8.7-1.8.7L6 20l-.7-1.8-1.8-.7 1.8-.7L6 15z" /></svg>
+              </div>
               <div class="answer">
                 <div v-if="!m.content" class="typing-row">
+                  <span class="thinking">Thinking</span>
                   <div class="typing"><span></span><span></span><span></span></div>
                   <span v-if="working && i === messages.length - 1" class="working">{{ working }}</span>
                 </div>
                 <LiveText v-else-if="live.state.owner === `c-${i}`" :live="live" :text="m.content" />
                 <SpokenText v-else-if="player.state.owner === `m-${i}` && player.state.sentences.length" :player="player" />
-                <div v-else class="md" :class="{ streaming: sending && i === messages.length - 1 }" v-html="formatAnswer(m.content)"></div>
+                <div v-else class="md" :class="{ streaming: (sending && i === messages.length - 1) || i === typingIdx }" v-html="formatAnswer(shownText(m, i))"></div>
 
                 <div v-if="m.id > 0" class="msg-actions">
                   <button class="act" :title="copied === i ? 'Copied' : 'Copy'" @click="copyAnswer(m, i)">
@@ -511,42 +636,50 @@ onBeforeUnmount(() => {
           <button v-else class="sc-play" @click="live.pause()">&#10074;&#10074; Pause</button>
           <button class="sc-btn" @click="live.stop()">Stop voice</button>
         </div>
-        <form class="composer-box" @submit.prevent="send()">
+        <div v-if="queued" class="queued">
+          <span class="q-label">Sends when {{ assistant.info?.name || 'the answer' }} finishes:</span>
+          <span class="q-text">{{ queued }}</span>
+          <button type="button" class="q-cancel" title="Don't send" @click="draft = queued; queued = null">Edit</button>
+        </div>
+        <form class="composer-box" :class="{ multi }" @submit.prevent="send()">
           <div v-if="attached.length" class="attach-row">
             <span v-for="a in attached" :key="a.name" class="file-chip" :class="{ bad: a.error }" :title="a.error">
               {{ a.uploading ? 'Reading ' : '' }}{{ a.name }}{{ a.error ? ` (${a.error})` : '' }}
               <button type="button" class="chip-x" title="Remove" @click="removeAttached(a)">&times;</button>
             </span>
           </div>
+          <button type="button" class="tool c-plus" title="Attach a PDF, Word or text file" :disabled="attached.length >= 3" @click="fileInput?.click()">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+          <input ref="fileInput" type="file" accept=".pdf,.docx,.txt,.md,.csv" multiple hidden @change="pickFiles" />
           <textarea
             ref="input"
             v-model="draft"
+            class="c-input"
             rows="1"
             maxlength="8000"
-:placeholder="`Message ${assistant.info?.name ?? 'Tusome AI'}`"
+            :placeholder="`Ask ${assistant.info?.name || 'Tusome AI'}`"
             @input="grow"
             @keydown="onKey"
           ></textarea>
-          <div class="composer-tools">
-            <button type="button" class="tool" title="Attach a PDF, Word or text file" :disabled="attached.length >= 3" @click="fileInput?.click()">
-              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </button>
-            <input ref="fileInput" type="file" accept=".pdf,.docx,.txt,.md,.csv" multiple hidden @change="pickFiles" />
+          <div class="c-right">
             <ModelPicker />
-            <label class="switch" title="Read the answer aloud while it is being written">
-              <input v-model="speakLive" type="checkbox" />
-              <span class="switch-track"><span class="switch-dot"></span></span>
-              Speak as it writes
-            </label>
-            <span class="spacer"></span>
+            <button type="button" class="tool c-voice" :class="{ on: speakLive }" :aria-pressed="speakLive"
+                    :title="speakLive ? 'Speaking answers as they are written (click to stop)' : 'Speak answers as they are written'"
+                    @click="speakLive = !speakLive">
+              <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" fill="currentColor"/><path d="M15.5 9a4 4 0 010 6M18 6.5a7.5 7.5 0 010 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            </button>
             <button v-if="sending" type="button" class="send-btn stop" title="Stop" @click="stop">
-              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
+              <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
             </button>
             <button v-else class="send-btn" title="Send" :disabled="!draft.trim() || attached.some((a) => a.uploading)">
               <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
           </div>
         </form>
+        <div v-if="!messages.length" class="starter-chips">
+          <button v-for="s in starters" :key="s.title" type="button" class="starter-chip" :title="s.text" @click="send(s.text)">{{ s.title }}</button>
+        </div>
         <p class="footnote">{{ assistant.info?.name ?? 'Tusome AI' }} can make mistakes. Check important facts with your teacher or notes.</p>
       </div>
     </section>

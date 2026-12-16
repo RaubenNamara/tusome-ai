@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BackLink from '../components/BackLink.vue'
 import { ref } from 'vue'
 import { api, auth, ROLE_LABEL, setSession, type User } from '../lib/api'
 
@@ -31,6 +32,7 @@ async function change() {
 
 <template>
   <div class="page narrow">
+    <BackLink />
     <h1>Account</h1>
     <div class="card">
       <dl class="facts">
