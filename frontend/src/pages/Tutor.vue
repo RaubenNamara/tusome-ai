@@ -44,9 +44,10 @@ let abort: AbortController | null = null
 
 // Listen: reads the words on the page aloud, as they are, without explaining them.
 const PAGE_OWNER = 'tp-page'
+const listenText = ref('') // the whole page, when Tusome asked for Listen (it can be longer than an explain request)
 const pageMine = computed(() => player.state.owner === PAGE_OWNER)
 function listenPage() {
-  const text = current.value?.selection ?? ''
+  const text = listenText.value || current.value?.selection || ''
   if (!text) return
   if (pageMine.value && player.state.playing) { player.pause(); return }
   live.stop() // one voice at a time: the explanation stops talking while the page is read
@@ -215,6 +216,18 @@ function onMessage(e: MessageEvent) {
     return
   }
   noText.value = false
+  listenText.value = ''
+  if ((d.mode as string) === 'listen') {
+    // Listen on the page: read it aloud as written, nothing is explained until asked
+    const whole = String(d.context ?? '').trim() || selection
+    listenText.value = whole.slice(0, 12000)
+    current.value = { mode: 'wholepage', selection: whole.slice(0, 3000), context: whole.slice(0, 8000), meta: { ...meta, kind: meta.kind === 'library' ? 'library' : 'enote' } }
+    thread.value = []
+    conversationId.value = null
+    error.value = ''
+    setTimeout(() => { player.stop(); listenPage() }, 0)
+    return
+  }
   const mode = (['explain', 'simpler', 'example', 'quiz', 'teach', 'wholepage'] as Mode[]).includes(d.mode as Mode) ? (d.mode as Mode) : 'explain'
   current.value = { mode, selection, context: String(d.context ?? '').slice(0, 8000), meta: { ...meta, kind: meta.kind === 'library' ? 'library' : 'enote' } }
   // busy is false after abort's finally runs; wait a tick so the new request is not refused
