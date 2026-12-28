@@ -117,30 +117,30 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page create-page">
-    <BackLink />
-    <div class="page-head">
-      <div>
+    <header class="create-head">
+      <BackLink class="create-back" />
+      <div class="create-title">
         <h1>Create</h1>
         <p class="muted">Tusome AI writes it, you download it. Always read it through before you use it.</p>
       </div>
-      <RouterLink to="/files" class="secondary-link">My files</RouterLink>
-    </div>
-
-    <div class="tabs">
-      <button :class="{ on: kind === 'document' }" @click="kind = 'document'; reset()">Document</button>
-      <button :class="{ on: kind === 'chart' }" @click="kind = 'chart'; reset()">Chart</button>
-      <button :class="{ on: kind === 'image' }" @click="kind = 'image'; reset()">Picture</button>
-    </div>
+      <div class="tabs create-tabs" role="tablist">
+        <button :class="{ on: kind === 'document' }" @click="kind = 'document'; reset()">Document</button>
+        <button :class="{ on: kind === 'chart' }" @click="kind = 'chart'; reset()">Chart</button>
+        <button :class="{ on: kind === 'image' }" @click="kind = 'image'; reset()">Picture</button>
+      </div>
+      <RouterLink to="/files" class="secondary-link create-files">My files</RouterLink>
+    </header>
 
     <div class="create-grid">
       <form class="card create-form" @submit.prevent="generate">
+        <div class="create-body">
         <template v-if="kind === 'document'">
-          <label>What do you want to make?
+          <label><span class="step-title"><b>1</b>What do you want to make?</span>
             <select v-model="template">
               <option v-for="t in templates" :key="t.id" :value="t.id">{{ t.label }}</option>
             </select>
           </label>
-          <div class="field-label">File type</div>
+          <div class="field-label step-title"><b>2</b>File type</div>
           <div class="format-grid">
             <button
               v-for="f in FORMATS"
@@ -171,19 +171,20 @@ onBeforeUnmount(() => {
           <template v-else>Picture generation is still being installed on this server.</template>
         </p>
 
-        <label>Describe it
+        <label><span class="step-title"><b>{{ kind === 'document' ? 3 : 1 }}</b>Describe it</span>
           <textarea v-model="prompt" rows="6" maxlength="6000" :placeholder="placeholder"></textarea>
         </label>
-        <div class="row">
+        <p v-if="!isStaff(auth.user?.role) && kind === 'document'" class="muted small">
+          Teachers also get lesson plans, schemes of work, question papers, mark sheets and slides.
+        </p>
+        </div>
+        <div class="row create-foot">
           <button v-if="!busy" class="primary" :disabled="!prompt.trim() || (kind === 'image' && !imagesReady)">
             {{ kind === 'document' ? `Create ${FORMAT_LABEL[format]} file` : kind === 'chart' ? 'Create chart' : 'Create picture' }}
           </button>
           <button v-else type="button" class="secondary" @click="abort?.abort()">Stop</button>
           <button type="button" class="link" @click="prompt = placeholder">Use the example</button>
         </div>
-        <p v-if="!isStaff(auth.user?.role) && kind === 'document'" class="muted small">
-          Teachers also get lesson plans, schemes of work, question papers, mark sheets and slides.
-        </p>
       </form>
 
       <section class="card create-result">
@@ -199,11 +200,7 @@ onBeforeUnmount(() => {
             </span>
           </div>
           <h2 class="empty-title">Your {{ kind === 'document' ? 'document' : kind === 'chart' ? 'chart' : 'picture' }} will appear here</h2>
-          <ol class="empty-steps">
-            <li><b>1</b>{{ kind === 'document' ? 'Choose what to make and the file type' : kind === 'chart' ? 'Give the numbers you have' : 'Picture what you need' }}</li>
-            <li><b>2</b>Describe it in your own words</li>
-            <li><b>3</b>Press Create, then download it</li>
-          </ol>
+          <p class="muted empty-sub">Fill in the steps on the left, then press Create. You can download it here when it is ready.</p>
           <button type="button" class="link" @click="prompt = placeholder">Try the example</button>
         </div>
         <p v-if="status" class="status-line"><span class="spinner"></span>{{ status }}</p>

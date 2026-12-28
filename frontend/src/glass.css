@@ -860,3 +860,170 @@ html.dark .empty-steps b { color: #1c1a10; background: #e9c25a; }
 }
 .fmt-file[data-fmt='pdf'] { font-size: 10px; letter-spacing: 0.02em; padding-bottom: 7px; }
 .create-form button.primary:disabled { opacity: 0.6; filter: saturate(0.7); }
+
+/* =============================================================================================
+   Create as a workspace: one header row (back, title, tabs, My files), then the two panels fill
+   the rest of the screen. The form scrolls inside itself with the Create button pinned below.
+   ============================================================================================= */
+.page.create-page { max-width: none; padding: 20px 28px 24px; display: flex; flex-direction: column; gap: 18px; }
+@media (min-width: 1700px) { .page.create-page { max-width: none; padding-inline: 40px; } }
+.create-head { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.create-head .create-back { margin: 0; }
+.create-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; margin-right: auto; }
+.create-title h1 { margin: 0; font-size: 26px; line-height: 1.15; }
+.create-title p { margin: 0; font-size: 13.5px; }
+.create-head .create-tabs { margin: 0; }
+.create-head .create-files { white-space: nowrap; }
+
+.create-grid { display: grid; flex: 1; min-height: 0; grid-template-columns: minmax(380px, 460px) minmax(0, 1fr); gap: 22px; }
+@media (min-width: 1500px) { .create-grid { grid-template-columns: 500px minmax(0, 1fr); gap: 26px; } }
+.create-form { display: flex; flex-direction: column; gap: 0; padding: 0 !important; overflow: hidden; }
+.create-body { display: flex; flex-direction: column; gap: 18px; padding: 22px 22px 18px; overflow-y: auto; flex: 1; min-height: 0; }
+.create-body label { margin-bottom: 0 !important; }
+.create-body textarea { min-height: 150px; }
+.create-foot {
+  flex-shrink: 0;
+  padding: 14px 22px;
+  border-top: 1px solid color-mix(in srgb, var(--brand-solid) 10%, transparent);
+  background: color-mix(in srgb, var(--clay, #fff) 70%, transparent);
+}
+.create-foot button.primary { flex: 1; max-width: 260px; }
+
+/* numbered steps down the form */
+.step-title { display: inline-flex; align-items: center; gap: 9px; font-weight: 600; font-size: 14px; color: var(--ink); margin-bottom: 8px; }
+.create-form .field-label.step-title { margin-bottom: 0; }
+.step-title b {
+  width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0;
+  font-size: 12px; font-weight: 700; color: #fff; background: var(--clay-brand); box-shadow: var(--clay-brand-shadow);
+}
+.create-body .hint-box { margin: 0; }
+
+.create-result { min-height: 0 !important; overflow-y: auto; }
+.empty-sub { max-width: 340px; margin: 4px auto 6px; font-size: 14px; line-height: 1.55; }
+
+/* a big screen: panels fill the frame below the bar (44px inside Tusome, 60px on its own) */
+@media (min-width: 961px) {
+  .page.create-page { height: calc(100vh - 60px); overflow: hidden; }
+  .shell.embedded .page.create-page { height: calc(100vh - 44px); }
+  .create-result { position: static; height: 100%; }
+}
+@media (max-width: 960px) {
+  .create-grid { grid-template-columns: 1fr; }
+  .create-form { overflow: visible; }
+  .create-body { overflow: visible; }
+  .create-foot { position: sticky; bottom: 0; z-index: 3; border-radius: 0 0 var(--r-clay, 22px) var(--r-clay, 22px); backdrop-filter: blur(12px); }
+}
+@media (max-width: 760px) {
+  .page.create-page { padding: 14px 14px 20px; gap: 14px; }
+  .create-head { gap: 10px 12px; }
+  .create-title { order: 1; flex-basis: 100%; }
+  .create-head .create-back { order: 0; }
+  .create-head .create-files { order: 0; margin-left: auto; }
+  .create-head .create-tabs { order: 2; width: 100%; display: flex; }
+  .create-head .create-tabs button { flex: 1; }
+  .create-title h1 { font-size: 22px; }
+  .create-body { padding: 16px; }
+  .create-foot { padding: 12px 16px; }
+  .create-foot button.primary { max-width: none; }
+}
+@media (min-width: 961px) {
+  .create-grid { align-items: stretch; }
+  .create-form { height: 100%; align-self: stretch; }
+  .create-body > label:last-of-type { flex: 1; display: flex; flex-direction: column; min-height: 190px; }
+  .create-body > label:last-of-type textarea { flex: 1; resize: none; }
+}
+
+/* =============================================================================================
+   My files: the same header row as Create, a search and type chips, then the files as clay
+   cards grouped by when they were made. Each card lifts to the front on hover.
+   ============================================================================================= */
+.page.files-page { max-width: none; padding: 20px 28px 48px; display: flex; flex-direction: column; gap: 20px; }
+@media (min-width: 1700px) { .page.files-page { padding-inline: 40px; } }
+.files-new { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+
+.files-toolbar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.files-search {
+  display: flex; align-items: center; gap: 10px; flex: 0 1 340px; min-width: 220px;
+  padding: 0 14px; height: 44px; border-radius: 14px;
+  background: var(--clay); box-shadow: var(--clay-in, inset 0 2px 5px rgba(20, 40, 90, 0.1));
+  color: var(--muted);
+}
+.files-search input { flex: 1; min-width: 0; border: 0 !important; background: transparent !important; box-shadow: none !important; padding: 0 !important; height: 100%; font-size: 14px; color: var(--ink); outline: none; }
+.files-search:focus-within { box-shadow: var(--clay-in, none), 0 0 0 2px var(--brand-solid); }
+.files-filters { display: flex; gap: 8px; flex-wrap: wrap; }
+.files-chip { animation: none; height: 38px; padding: 0 14px; font-size: 13px; }
+.files-chip:hover:not(:disabled) { background: var(--clay); border-color: transparent; color: var(--brand); box-shadow: var(--clay-shadow-hover); }
+.files-chip.on, .files-chip.on:hover { background: var(--clay-brand) !important; color: #fff !important; box-shadow: var(--clay-brand-shadow) !important; }
+.files-count {
+  min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; display: inline-grid; place-items: center;
+  font-size: 11.5px; font-weight: 700; background: color-mix(in srgb, var(--brand-solid) 12%, transparent); color: var(--brand);
+}
+.files-chip.on .files-count { background: rgba(255, 255, 255, 0.22); color: #fff; }
+
+.files-group { display: flex; flex-direction: column; gap: 12px; }
+.files-group-title { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.files-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+
+.file-card {
+  position: relative; display: flex; flex-direction: column; gap: 8px; padding: 18px !important;
+  transition: transform 0.22s cubic-bezier(.2, .8, .2, 1), box-shadow 0.22s;
+}
+.file-card:hover { transform: translateY(-4px) scale(1.015); box-shadow: var(--clay-shadow-hover); z-index: 2; }
+.file-top { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
+.fmt-file.big { width: 42px; height: 50px; font-size: 18px; padding-bottom: 7px; }
+.fmt-file.big[data-fmt='pdf'] { font-size: 12px; padding-bottom: 9px; }
+.fmt-file.pic { place-items: center; padding: 0; }
+.fmt-file[data-fmt='chart'] { --fc: #1b3fa0; }
+.fmt-file[data-fmt='image'] { --fc: #b8860b; }
+.file-type { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.file-del {
+  margin-left: auto; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; padding: 0;
+  background: transparent; color: var(--muted); box-shadow: none; opacity: 0; transition: opacity 0.15s, background 0.15s, color 0.15s;
+}
+.file-card:hover .file-del, .file-del:focus-visible { opacity: 1; }
+.file-del:hover { background: color-mix(in srgb, #c0392b 12%, transparent); color: #c0392b; }
+@media (hover: none) { .file-del { opacity: 1; } }
+.file-title {
+  margin: 0; font-size: 15px; font-weight: 600; line-height: 1.35; color: var(--ink);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.7em;
+}
+.file-meta { margin: 0; }
+.file-get { margin-top: auto; display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; }
+.file-card:hover .file-get:not(:disabled) { color: var(--brand); }
+
+.files-none, .files-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 36px 20px; }
+.files-empty { padding: 56px 20px; }
+.files-empty .primary-link { margin-top: 10px; }
+
+@media (max-width: 760px) {
+  .page.files-page { padding: 14px 14px 32px; gap: 16px; }
+  .files-page .create-title { order: 1; flex-basis: 100%; }
+  .files-page .files-new { order: 0; margin-left: auto; padding: 9px 14px; }
+  .files-search { flex: 1 1 100%; }
+  .files-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 2px 14px 6px; }
+  .files-grid { grid-template-columns: 1fr 1fr; gap: 12px; }
+  .file-card { padding: 14px !important; }
+  .fmt-file.big { width: 34px; height: 40px; font-size: 15px; }
+}
+@media (max-width: 400px) { .files-grid { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .file-card, .file-card:hover { transition: none; transform: none; } }
+.files-search { flex-direction: row !important; margin: 0 !important; font-weight: 400; }
+/* phones: each file a compact row (icon, title and date, a round download button) */
+@media (max-width: 560px) {
+  .files-grid, .files-grid { grid-template-columns: 1fr; gap: 10px; }
+  .file-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 12px; row-gap: 2px; align-items: center; padding: 12px 12px 12px 14px !important; }
+  .file-card:hover { transform: none; }
+  .file-top { display: contents; }
+  .file-top .fmt-file { grid-row: 1 / 3; grid-column: 1; }
+  .file-type, .file-del { display: none; }
+  .file-title { grid-column: 2; grid-row: 1; min-height: 0; font-size: 14px; }
+  .file-meta { grid-column: 2; grid-row: 2; }
+  .file-get { grid-column: 3; grid-row: 1 / 3; width: 42px; height: 42px; padding: 0; border-radius: 12px; margin: 0; font-size: 0; gap: 0; }
+  .file-get svg { width: 18px; height: 18px; }
+}
+.file-card { margin: 0 !important; }
+@media (max-width: 560px) {
+  .file-card { grid-template-columns: auto minmax(0, 1fr) auto auto; column-gap: 8px; }
+  .file-top .fmt-file { margin-right: 4px; }
+  .file-del { display: grid; opacity: 1; grid-column: 4; grid-row: 1 / 3; width: 34px; height: 42px; }
+}
