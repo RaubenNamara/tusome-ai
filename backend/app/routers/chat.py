@@ -16,7 +16,7 @@ from ..llm import ChatMessage, LLMUnavailable, get_llm
 from ..models import Attachment, Conversation, Feedback, Message, User, utcnow
 from ..ai import plan_layout, ncdc
 from ..ai.assistants import assistant_for, gather
-from ..ai import fair, knowledge, model_choice, spelling, staff_answers
+from ..ai import about, fair, knowledge, model_choice, spelling, staff_answers
 from ..ai.school_info import is_task, school_context
 from ..ai.command_words import instruction_for
 from ..prompts import system_prompt
@@ -373,6 +373,11 @@ def chat_reply(db: Session, user: User, conv: Conversation, text: str, context: 
     if reuse is not None:
         q = q.where(Message.id < reuse.id)
     earlier = [spelling.fix(db, e) for e in db.scalars(q.order_by(Message.id.desc()).limit(4))]
+    # "Who made you?": Tusome AI's developers, by name, the same from every assistant (ai/about.py).
+    # Before the staff page, which would otherwise read "developer" as a school post.
+    maker = about.answer(look, assistant_for(user).name)
+    if maker:
+        return reply_stream(db, user, conv, text, context=context, reuse=reuse, pieces=_say(maker))
     # Who teaches what, who holds which post: written in code from the school's public staff page,
     # word for word, so no name is dropped, swapped or made up.
     staff = staff_answers.answer(db, look, previous=earlier)

@@ -39,12 +39,17 @@ def _b64d(s: str) -> bytes:
     return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
 
 
-def verify(token: str, secret: str, now: float | None = None) -> dict:
+def verify(token: str, secret: str | list[str], now: float | None = None) -> dict:
+    """secret may be a list while a key is being changed: the new one and the one before it
+    (TUSOME_SSO_SECRET_PREVIOUS), so passes Tusome signed with either still work."""
     now = time.time() if now is None else now
+    secrets = [secret] if isinstance(secret, str) else [x for x in secret if x and len(x) >= 32]
     try:
         body, sig = token.strip().split(".", 1)
-        expected = hmac.new(secret.encode(), body.encode(), hashlib.sha256).digest()
-        if not hmac.compare_digest(expected, _b64d(sig)):
+        given = _b64d(sig)
+        if not any(
+            hmac.compare_digest(hmac.new(k.encode(), body.encode(), hashlib.sha256).digest(), given) for k in secrets
+        ):
             raise PassError("bad signature")
         data = json.loads(_b64d(body))
     except PassError:

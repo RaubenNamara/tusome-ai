@@ -58,6 +58,8 @@ class Settings(BaseSettings):
     # Sign-in with Tusome: the secret shared with eSpace's TUSOME_AI_SSO_SECRET, and the
     # eSpace hand-off address the "Sign in with Tusome" button opens.
     tusome_sso_secret: str | None = None
+    # while the shared secret is being changed: the old one, still accepted (empty it once both sides have the new one)
+    tusome_sso_secret_previous: str | None = None
     tusome_sso_url: str | None = None
     # Tusome's own login page, for people who are not signed in to Tusome yet.
     tusome_login_url: str | None = None

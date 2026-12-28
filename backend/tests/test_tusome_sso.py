@@ -107,3 +107,15 @@ def test_ai_dashboard_is_for_the_dev_portal_only(sso):
     assert sso.get("/api/admin/overview", headers=h).status_code == 200
     assert sign_in(school="stmarks", role="dev_admin", id=2).status_code == 401
     assert sign_in(school="devportal", role="admin", id=3).status_code == 401
+
+
+def test_previous_secret_works_while_changing_keys():
+    from app.integrations import tusome_sso
+
+    old, new = "o" * 48, "n" * 48
+    assert tusome_sso.verify(make_pass(old), [new, old])["id"] == 5
+    assert tusome_sso.verify(make_pass(new), [new, old])["id"] == 5
+    with pytest.raises(tusome_sso.PassError):
+        tusome_sso.verify(make_pass(old), [new, ""])  # once the old one is emptied it stops working
+    with pytest.raises(tusome_sso.PassError):
+        tusome_sso.verify(make_pass("x" * 48), [new, old])

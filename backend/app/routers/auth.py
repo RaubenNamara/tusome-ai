@@ -75,7 +75,7 @@ def tusome_sign_in(body: TusomePassIn, request: Request, db: Session = Depends(g
     if not (s.tusome_sso_secret and len(s.tusome_sso_secret) >= 32):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
     try:
-        data = tusome_sso.verify(body.token, s.tusome_sso_secret)
+        data = tusome_sso.verify(body.token, [s.tusome_sso_secret, s.tusome_sso_secret_previous or ""])
     except tusome_sso.PassError as e:
         audit(db, "login_tusome_failed", None, request, reason=str(e))
         db.commit()

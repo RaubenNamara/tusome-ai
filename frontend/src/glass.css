@@ -1027,3 +1027,16 @@ html.dark .empty-steps b { color: #1c1a10; background: #e9c25a; }
   .file-top .fmt-file { margin-right: 4px; }
   .file-del { display: grid; opacity: 1; grid-column: 4; grid-row: 1 / 3; width: 34px; height: 42px; }
 }
+
+/* Create: "Send to Tusome" - a teacher's multiple-choice questions into a new Tusome assessment */
+.to-tusome {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding: 14px 16px; margin-top: 12px; border-radius: var(--r-clay, 18px);
+  background: color-mix(in srgb, var(--brand-solid) 7%, var(--clay)); box-shadow: var(--clay-shadow);
+}
+.to-tusome-mark {
+  width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; flex-shrink: 0;
+  font-weight: 800; font-size: 18px; color: var(--gold, #d9a520); background: var(--clay-brand); box-shadow: var(--clay-brand-shadow);
+}
+.to-tusome-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 200px; }
+.to-tusome-text strong { font-size: 14.5px; color: var(--ink); }

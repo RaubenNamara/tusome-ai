@@ -30,6 +30,26 @@ cd backend
 .venv\Scripts\python scripts\create_user.py <username> admin "Full Name"
 ```
 
+
+## Updating the live AI (ai.tusome.ug)
+
+Pushing to GitHub does **not** change the live AI, and neither does deploying Tusome (cPanel only
+updates Tusome itself). The live AI runs on its own VM: a web server there serves `frontend/dist`
+and passes `/api` to the API, with Cloudflare in front. `frontend/dist` is not in git, so the web
+pages only change when they are rebuilt on the VM.
+
+On the VM, after the changes are on GitHub's main:
+
+```bash
+bash ~/tusome-ai/scripts/update-live.sh
+```
+
+It pulls main, installs new Python packages if `requirements.txt` changed, rebuilds the web pages,
+restarts the API if its code changed (systemd service `tusome-ai-api`, or set `API_SERVICE`), and
+writes `frontend/dist/version.txt`.
+
+**Which version is live?** Open https://ai.tusome.ug/version.txt: it shows the commit the pages were
+built from. If it is older than GitHub's main, the update above has not been run.
 ## Features
 
 - **Assistant** (chat) for every role, with Listen and feedback on each answer.

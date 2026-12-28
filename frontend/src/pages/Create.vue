@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import BackLink from '../components/BackLink.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { api, auth, isStaff, streamPost } from '../lib/api'
+import { api, auth, embedded, isStaff, streamPost } from '../lib/api'
+import { sendQuestionsToTusome } from '../lib/parent'
+import { questionsForTusome } from '../lib/tusomeQuestions'
 import { downloadFile, FORMAT_LABEL, imageUrl, type MadeFile } from '../lib/files'
 // the letter on each little file, as the programs mark their own files
 const FILE_MARK: Record<string, string> = { docx: 'W', pdf: 'PDF', xlsx: 'X', pptx: 'P' }
@@ -92,6 +94,21 @@ async function generate() {
     status.value = ''
     abort = null
   }
+}
+
+// A teacher's paper with multiple-choice questions can go straight into a new Tusome assessment
+// (only inside Tusome: it is Tusome that opens the assessment)
+const handoff = computed(() =>
+  embedded.on && isStaff(auth.user?.role) && kind.value === 'document' && file.value && preview.value && !busy.value
+    ? questionsForTusome(preview.value)
+    : null,
+)
+const sent = ref(false)
+watch(file, () => (sent.value = false))
+function sendToTusome() {
+  if (!handoff.value?.count || !file.value) return
+  sendQuestionsToTusome(file.value.title, handoff.value.text)
+  sent.value = true
 }
 
 async function alsoAs(fmt: DocFormat) {
@@ -219,6 +236,17 @@ onBeforeUnmount(() => {
           <button v-for="f in FORMATS.filter((x) => x.id !== file!.format)" :key="f.id" class="sc-btn" @click="alsoAs(f.id)">
             {{ f.label }}
           </button>
+        </div>
+        <div v-if="handoff && handoff.count" class="to-tusome">
+          <span class="to-tusome-mark" aria-hidden="true">T</span>
+          <div class="to-tusome-text">
+            <strong>Use these questions in Tusome</strong>
+            <span class="muted small">
+              {{ handoff.count }} multiple-choice {{ handoff.count === 1 ? 'question' : 'questions' }} go into a new assessment.
+              You check each one and its answer before they are added.
+            </span>
+          </div>
+          <button type="button" class="primary" :disabled="sent" @click="sendToTusome">{{ sent ? 'Opening in Tusome…' : 'Send to Tusome' }}</button>
         </div>
         <p v-if="estimate === true" class="warn-line">
           These numbers were guessed by the AI, not given by you. Check them before you use this chart.
