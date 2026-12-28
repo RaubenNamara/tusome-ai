@@ -719,3 +719,144 @@ html.dark .role-chip[data-role] { background: color-mix(in srgb, var(--gold) 22%
   background: linear-gradient(150deg, color-mix(in srgb, var(--ai) 58%, #fff) 0%, var(--ai) 50%, color-mix(in srgb, var(--ai) 75%, #000) 100%) !important;
 }
 .hero-mark { color: var(--gold) !important; }
+
+/* =============================================================================================
+   Create: a balanced two-column workspace that uses a big screen, file types as clay tiles with
+   the file's own colour, a preview that stays in view, and a friendly empty state.
+   ============================================================================================= */
+.create-page { padding-bottom: 56px; }
+@media (min-width: 1700px) { .page.create-page { max-width: 1440px; } }
+.create-grid { grid-template-columns: minmax(360px, 440px) minmax(0, 1fr); gap: 22px; }
+@media (min-width: 1500px) { .create-grid { grid-template-columns: 460px minmax(0, 1fr); gap: 26px; } }
+@media (max-width: 960px) { .create-grid { grid-template-columns: 1fr; } }
+.create-form { gap: 16px; }
+.create-form .field-label { font-size: 13.5px; font-weight: 600; color: var(--ink-2); margin-bottom: -6px; }
+.create-form label { font-weight: 600; font-size: 13.5px; color: var(--ink-2); }
+/* the result stays beside the form while a long form scrolls */
+@media (min-width: 961px) {
+  .create-result { position: sticky; top: 16px; min-height: min(640px, calc(100vh - 140px)); display: flex; flex-direction: column; }
+  .create-result .empty-result { flex: 1; min-height: 0; }
+}
+
+/* file types: a clay tile each, with a little file in that program's colour */
+.format-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+.format-opt {
+  position: relative;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 12px !important;
+  padding: 12px 14px !important;
+  min-height: 64px;
+}
+.fmt-file {
+  --fc: #6b766f;
+  position: relative;
+  flex-shrink: 0;
+  width: 34px;
+  height: 40px;
+  border-radius: 7px 12px 7px 7px;
+  display: grid;
+  place-items: end center;
+  padding-bottom: 5px;
+  color: #fff;
+  font-weight: 700;
+  font-size: 15px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--fc) 78%, #fff), var(--fc));
+  box-shadow: 0 6px 12px -6px var(--fc), inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -3px 6px rgba(0, 0, 0, 0.18);
+}
+/* the folded corner */
+.fmt-file::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 11px;
+  height: 11px;
+  border-radius: 0 10px 0 4px;
+  background: rgba(255, 255, 255, 0.45);
+}
+.fmt-file[data-fmt='docx'] { --fc: #2b579a; }
+.fmt-file[data-fmt='pdf'] { --fc: #c0392b; }
+.fmt-file[data-fmt='xlsx'] { --fc: #217346; }
+.fmt-file[data-fmt='pptx'] { --fc: #c55a11; }
+.fmt-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fmt-name { font-weight: 600; font-size: 14px; color: var(--ink); }
+.format-opt.on { box-shadow: var(--clay-shadow-press), 0 0 0 2px var(--brand-solid) !important; }
+.fmt-tick {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--clay-brand);
+  box-shadow: var(--clay-brand-shadow);
+}
+.fmt-tick::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  top: 3.5px;
+  width: 4px;
+  height: 8px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+/* the main button keeps Tusome's blue even before there is anything to make (just softer) */
+.create-form button.primary:disabled { background: var(--clay-brand); color: #fff; opacity: 0.45; box-shadow: none; cursor: not-allowed; }
+.create-form .row { align-items: center; gap: 14px; }
+.create-form button.primary { padding: 12px 22px; font-size: 15px; }
+
+/* the empty preview */
+.empty-result { gap: 6px; padding: 24px 12px; align-content: center; }
+.empty-art { position: relative; width: 132px; height: 150px; margin: 0 auto 18px; animation: create-float 5s ease-in-out infinite; }
+.empty-art .sheet {
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  background: var(--clay);
+  box-shadow: var(--clay-shadow);
+}
+.empty-art .sheet.back { transform: rotate(-10deg) translate(-14px, 6px); opacity: 0.55; }
+.empty-art .sheet.mid { transform: rotate(6deg) translate(12px, 2px); opacity: 0.8; }
+.empty-art .sheet.front { display: flex; flex-direction: column; gap: 9px; padding: 22px 18px; }
+.empty-art .sheet.front i { display: block; height: 7px; border-radius: 4px; background: color-mix(in srgb, var(--brand-solid) 16%, transparent); }
+.empty-art .sheet.front i:first-child { width: 60%; background: color-mix(in srgb, var(--brand-solid) 38%, transparent); }
+.empty-art .sheet.front i.short { width: 45%; }
+.empty-art .sheet.front .fmt-badge { position: absolute; bottom: -10px; right: -14px; padding: 6px 10px; border-radius: 10px; font-size: 12.5px; box-shadow: 0 8px 16px -8px rgba(0, 0, 0, 0.5); }
+@keyframes create-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+.empty-title { margin: 0; font-size: 19px; font-weight: 600; color: var(--ink); }
+.empty-steps { list-style: none; margin: 10px auto 6px; padding: 0; display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.empty-steps li { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--ink-2); }
+.empty-steps b {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--deep, #14307d);
+  background: color-mix(in srgb, var(--gold, #d9a520) 30%, #fff);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 2px 5px -2px rgba(160, 110, 0, 0.5);
+}
+html.dark .empty-steps b { color: #1c1a10; background: #e9c25a; }
+.empty-result > .link { margin-top: 4px; }
+
+/* a finished file: a clay strip with the download button */
+.file-ready { padding: 14px 16px; border-radius: var(--r-clay); background: var(--clay); box-shadow: var(--clay-shadow); }
+.result-image { border-radius: 16px; box-shadow: var(--clay-shadow); }
+
+@media (prefers-reduced-motion: reduce) { .empty-art { animation: none; } }
+@media (max-width: 760px) {
+  .format-opt { min-height: 58px; padding: 10px 12px !important; gap: 10px !important; }
+  .fmt-file { width: 28px; height: 34px; font-size: 13px; }
+  .empty-art { width: 104px; height: 120px; }
+  .create-result { min-height: 0; }
+  .empty-result { min-height: 300px; }
+}
+.fmt-file[data-fmt='pdf'] { font-size: 10px; letter-spacing: 0.02em; padding-bottom: 7px; }
+.create-form button.primary:disabled { opacity: 0.6; filter: saturate(0.7); }

@@ -3,6 +3,8 @@ import BackLink from '../components/BackLink.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, auth, isStaff, streamPost } from '../lib/api'
 import { downloadFile, FORMAT_LABEL, imageUrl, type MadeFile } from '../lib/files'
+// the letter on each little file, as the programs mark their own files
+const FILE_MARK: Record<string, string> = { docx: 'W', pdf: 'PDF', xlsx: 'X', pptx: 'P' }
 import { formatAnswer } from '../lib/format'
 
 type Kind = 'document' | 'chart' | 'image'
@@ -148,8 +150,12 @@ onBeforeUnmount(() => {
               :class="{ on: format === f.id }"
               @click="format = f.id"
             >
-              <span class="fmt-badge" :data-fmt="f.id">{{ f.label }}</span>
-              <span class="muted small">{{ f.note }}</span>
+              <span class="fmt-file" :data-fmt="f.id" aria-hidden="true">{{ FILE_MARK[f.id] ?? f.label.charAt(0) }}</span>
+              <span class="fmt-text">
+                <span class="fmt-name">{{ f.label }}</span>
+                <span class="muted small">{{ f.note }}</span>
+              </span>
+              <span v-if="format === f.id" class="fmt-tick" aria-hidden="true"></span>
             </button>
           </div>
         </template>
@@ -182,8 +188,23 @@ onBeforeUnmount(() => {
 
       <section class="card create-result">
         <div v-if="!busy && !file && !error && !preview" class="empty-result">
-          <div class="empty-icon"></div>
-          <p class="muted">Your {{ kind === 'document' ? 'document' : kind === 'chart' ? 'chart' : 'picture' }} will appear here.</p>
+          <!-- a small stack of paper with the file it will be, floating on the glass -->
+          <div class="empty-art" aria-hidden="true">
+            <span class="sheet back"></span>
+            <span class="sheet mid"></span>
+            <span class="sheet front">
+              <i></i><i></i><i></i><i class="short"></i>
+              <span v-if="kind === 'document'" class="fmt-badge" :data-fmt="format">{{ FORMAT_LABEL[format] }}</span>
+              <span v-else class="fmt-badge" data-fmt="png">{{ kind === 'chart' ? 'Chart' : 'Picture' }}</span>
+            </span>
+          </div>
+          <h2 class="empty-title">Your {{ kind === 'document' ? 'document' : kind === 'chart' ? 'chart' : 'picture' }} will appear here</h2>
+          <ol class="empty-steps">
+            <li><b>1</b>{{ kind === 'document' ? 'Choose what to make and the file type' : kind === 'chart' ? 'Give the numbers you have' : 'Picture what you need' }}</li>
+            <li><b>2</b>Describe it in your own words</li>
+            <li><b>3</b>Press Create, then download it</li>
+          </ol>
+          <button type="button" class="link" @click="prompt = placeholder">Try the example</button>
         </div>
         <p v-if="status" class="status-line"><span class="spinner"></span>{{ status }}</p>
         <p v-if="error" class="error">{{ error }}</p>
