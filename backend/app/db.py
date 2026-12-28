@@ -20,9 +20,13 @@ def configure(url: str | None = None) -> None:
     url = url or get_settings().database_url
     kwargs = {"pool_pre_ping": True}
     if url.startswith("sqlite"):
-        from sqlalchemy.pool import StaticPool
+        kwargs = {"connect_args": {"check_same_thread": False}}
+        # One shared connection only for an in-memory database (the tests): a database file
+        # (local development) gets a connection per request, or requests made at the same time fail.
+        if ":memory:" in url or url in ("sqlite://", "sqlite:///"):
+            from sqlalchemy.pool import StaticPool
 
-        kwargs = {"connect_args": {"check_same_thread": False}, "poolclass": StaticPool}
+            kwargs["poolclass"] = StaticPool
     _engine = create_engine(url, **kwargs)
     _SessionLocal = sessionmaker(bind=_engine, expire_on_commit=False)
 

@@ -6,6 +6,7 @@ import { auth, loadMe } from './lib/api'
 import { initTheme } from './lib/theme'
 import 'katex/dist/katex.min.css'
 import './styles.css'
+import './glass.css'
 
 const router = createRouter({
   history: createWebHistory(),

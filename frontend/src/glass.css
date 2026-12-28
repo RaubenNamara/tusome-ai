@@ -1,0 +1,721 @@
+/* =====================================================================================
+   Tusome AI - "clay and liquid glass" look. Loaded after styles.css (main.ts), so it only
+   restyles: no class names or page code change, and removing the import brings back the old look.
+
+   Three layers:
+   - liquid background: soft pools of Tusome royal blue, gold and sky that drift slowly behind
+     everything (still for people who ask for reduced motion)
+   - glass: the big surfaces (side bar, chat panel, top bar, cards, message box) are frosted,
+     see-through panels with a bright rim along their edges
+   - clay: things you press (buttons, chips, avatars, your own messages) are soft, puffy pills
+     that lift when hovered and squash when pressed
+
+   Only the big panels blur (backdrop-filter costs a lot on school laptops and phones): what sits
+   inside them gets its depth from shading alone.
+   ===================================================================================== */
+
+:root {
+  --bg: #edf1f9;
+
+  /* glass */
+  --glass: rgba(255, 255, 255, 0.56);
+  --glass-strong: rgba(255, 255, 255, 0.74);
+  --glass-soft: rgba(255, 255, 255, 0.4);
+  --glass-line: rgba(255, 255, 255, 0.72);
+  --glass-blur: blur(26px) saturate(175%);
+  --glass-shadow: 0 24px 60px -24px rgba(23, 42, 89, 0.32), 0 2px 10px rgba(23, 42, 89, 0.06);
+  --glass-hi: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  --rim: linear-gradient(140deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.15) 32%, rgba(255, 255, 255, 0) 55%, rgba(255, 255, 255, 0.55) 100%);
+
+  /* clay */
+  --clay: linear-gradient(150deg, #ffffff 0%, #f1f4fb 55%, #e3e9f6 100%);
+  --clay-shadow:
+    0 10px 22px -12px rgba(23, 42, 89, 0.38),
+    0 2px 4px rgba(23, 42, 89, 0.06),
+    inset 0 3px 6px rgba(255, 255, 255, 0.95),
+    inset 0 -4px 8px rgba(23, 42, 89, 0.1);
+  --clay-shadow-hover:
+    0 16px 28px -14px rgba(23, 42, 89, 0.42),
+    0 3px 6px rgba(23, 42, 89, 0.07),
+    inset 0 3px 6px rgba(255, 255, 255, 0.95),
+    inset 0 -4px 8px rgba(23, 42, 89, 0.1);
+  --clay-shadow-press:
+    0 4px 10px -8px rgba(23, 42, 89, 0.4),
+    inset 0 4px 8px rgba(23, 42, 89, 0.14),
+    inset 0 -2px 4px rgba(255, 255, 255, 0.8);
+  --clay-in: inset 0 2px 6px rgba(23, 42, 89, 0.13), inset 0 -1px 0 rgba(255, 255, 255, 0.9);
+  --gold: #d9a520;
+
+  --r-clay: 18px;
+  --r-glass: 24px;
+  --ease-clay: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+html.dark {
+  --bg: #0b1120;
+
+  --glass: rgba(20, 30, 52, 0.56);
+  --glass-strong: rgba(24, 36, 62, 0.78);
+  --glass-soft: rgba(24, 36, 62, 0.4);
+  --glass-line: rgba(255, 255, 255, 0.09);
+  --glass-shadow: 0 24px 60px -22px rgba(0, 0, 0, 0.7), 0 2px 10px rgba(0, 0, 0, 0.25);
+  --glass-hi: inset 0 1px 0 rgba(255, 255, 255, 0.09), inset 0 0 0 1px rgba(255, 255, 255, 0.03);
+  --rim: linear-gradient(140deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.04) 32%, rgba(255, 255, 255, 0) 55%, rgba(255, 255, 255, 0.14) 100%);
+
+  --clay: linear-gradient(150deg, #2a3a5d 0%, #212f4d 55%, #1a263f 100%);
+  --clay-shadow:
+    0 10px 22px -12px rgba(0, 0, 0, 0.75),
+    inset 0 2px 4px rgba(255, 255, 255, 0.09),
+    inset 0 -4px 8px rgba(0, 0, 0, 0.32);
+  --clay-shadow-hover:
+    0 16px 28px -14px rgba(0, 0, 0, 0.8),
+    inset 0 2px 4px rgba(255, 255, 255, 0.11),
+    inset 0 -4px 8px rgba(0, 0, 0, 0.32);
+  --clay-shadow-press:
+    0 3px 8px -6px rgba(0, 0, 0, 0.7),
+    inset 0 4px 8px rgba(0, 0, 0, 0.45),
+    inset 0 -1px 2px rgba(255, 255, 255, 0.06);
+  --clay-in: inset 0 2px 6px rgba(0, 0, 0, 0.45), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+}
+
+/* The clay brand colour. Its own deep blue (--brand-solid): in the dark --brand is lightened for
+   links and outlines, too pale under white words. Worked out again on .shell and .tp, because
+   inside Tusome those carry Tusome's own blue. */
+:root, .shell, .tp {
+  --brand-solid: #1b3fa0;
+  --clay-brand: linear-gradient(150deg,
+    color-mix(in srgb, var(--brand-solid) 62%, #fff) 0%,
+    var(--brand-solid) 48%,
+    color-mix(in srgb, var(--brand-solid) 78%, #000) 100%);
+  --clay-brand-shadow:
+    0 12px 24px -12px color-mix(in srgb, var(--brand-solid) 85%, transparent),
+    inset 0 3px 6px rgba(255, 255, 255, 0.38),
+    inset 0 -4px 8px rgba(5, 14, 48, 0.35);
+  --clay-brand-press:
+    0 4px 10px -8px color-mix(in srgb, var(--brand-solid) 85%, transparent),
+    inset 0 4px 9px rgba(5, 14, 48, 0.42),
+    inset 0 -2px 4px rgba(255, 255, 255, 0.22);
+}
+html.dark, html.dark .shell, html.dark .tp {
+  --brand-solid: #2f55c4;
+  --clay-brand-shadow:
+    0 12px 24px -12px rgba(0, 0, 0, 0.8),
+    inset 0 3px 6px rgba(255, 255, 255, 0.22),
+    inset 0 -4px 8px rgba(0, 0, 0, 0.4);
+}
+
+/* ---------- Liquid background ---------- */
+html { background: var(--bg); }
+.shell { position: relative; isolation: isolate; background: transparent; }
+html.dark .shell { background: transparent; }
+.shell::before {
+  content: '';
+  position: fixed;
+  inset: -25%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(34% 30% at 18% 22%, rgba(27, 63, 160, 0.3), transparent 70%),
+    radial-gradient(30% 26% at 84% 14%, rgba(217, 165, 32, 0.26), transparent 70%),
+    radial-gradient(40% 36% at 72% 82%, rgba(91, 134, 214, 0.3), transparent 72%),
+    radial-gradient(26% 24% at 28% 84%, rgba(229, 184, 54, 0.16), transparent 70%),
+    radial-gradient(30% 30% at 52% 48%, rgba(160, 186, 240, 0.22), transparent 72%);
+  animation: liquid-drift 36s ease-in-out infinite alternate;
+  will-change: transform;
+}
+html.dark .shell::before {
+  background:
+    radial-gradient(34% 30% at 18% 22%, rgba(40, 82, 200, 0.42), transparent 70%),
+    radial-gradient(30% 26% at 84% 14%, rgba(217, 165, 32, 0.14), transparent 70%),
+    radial-gradient(40% 36% at 72% 82%, rgba(56, 96, 190, 0.34), transparent 72%),
+    radial-gradient(26% 24% at 28% 84%, rgba(120, 90, 220, 0.14), transparent 70%),
+    radial-gradient(30% 30% at 52% 48%, rgba(30, 60, 140, 0.26), transparent 72%);
+}
+@keyframes liquid-drift {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+  33% { transform: translate3d(3%, -2%, 0) rotate(6deg) scale(1.04); }
+  66% { transform: translate3d(-2%, 3%, 0) rotate(-4deg) scale(0.98); }
+  100% { transform: translate3d(2%, 1%, 0) rotate(3deg) scale(1.03); }
+}
+.chat-layout,
+.shell.embedded .chat-layout,
+html.dark .shell:not(.embedded) .chat-layout,
+html.dark .shell.embedded .chat-layout {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  --side-bg: var(--glass);
+  --main-bg: var(--glass-soft);
+  --composer-bg: var(--glass-strong);
+  --menu-bg: var(--glass-strong);
+}
+
+/* ---------- Glass surfaces ---------- */
+.sidebar,
+.chat,
+.topbar,
+.card,
+.login-card,
+.composer-box,
+.table,
+.tutor-panel,
+.tp-foot {
+  background: var(--glass);
+  border: 1px solid var(--glass-line);
+  box-shadow: var(--glass-shadow), var(--glass-hi);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+}
+/* the bright rim along a glass edge (light catching it, brightest at the top-left) */
+.chat,
+.card,
+.login-card,
+.composer-box {
+  position: relative;
+}
+/* (the side bar is already positioned: in the page on computers, a fixed drawer on phones - it
+   must not be made relative, or the drawer stops sliding out and pushes the chat down) */
+@media (min-width: 761px) {
+  .sidebar { position: relative; }
+}
+.chat::after,
+.card::after,
+.login-card::after,
+.composer-box::after,
+.sidebar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: var(--rim);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.topbar { border-width: 0 0 1px; border-radius: 0; box-shadow: 0 10px 30px -20px rgba(23, 42, 89, 0.35), var(--glass-hi); }
+.topbar.slim { background: var(--glass-strong); }
+
+.chat { margin: 12px 12px 12px 0; border-radius: 28px; background: var(--glass-soft); }
+.chat-layout.side-closed .chat { margin-left: 12px; }
+.sidebar { margin: 12px 0 12px 12px; border-radius: 26px; padding: 14px 12px 12px; height: calc(100% - 24px); align-self: start; }
+.chat-layout { grid-template-columns: 280px 1fr; }
+
+.card { border-radius: var(--r-glass); }
+.login-card { border-radius: 30px; background: var(--glass-strong); }
+.table { border-radius: 20px; overflow: hidden; }
+.table th { background: rgba(255, 255, 255, 0.35); }
+html.dark .table th { background: rgba(255, 255, 255, 0.04); }
+.table th, .table td { border-bottom-color: color-mix(in srgb, var(--line) 60%, transparent); }
+
+/* ---------- Clay: the main (brand) button family ---------- */
+button.primary,
+.primary-link,
+.teach-btn,
+.sc-play,
+.play-btn,
+.tp-send,
+.composer-box .send-btn:not(:disabled),
+.composer-box .send-btn.stop,
+.tp-vbtn.main {
+  background: var(--clay-brand);
+  color: #fff;
+  border: 0;
+  box-shadow: var(--clay-brand-shadow);
+  transition: transform 0.25s var(--ease-clay), box-shadow 0.2s, filter 0.2s;
+}
+button.primary:hover:not(:disabled),
+.primary-link:hover,
+.teach-btn:hover:not(:disabled),
+.sc-play:hover:not(:disabled),
+.play-btn:hover,
+.tp-send:hover:not(:disabled),
+.composer-box .send-btn:hover:not(:disabled) {
+  background: var(--clay-brand);
+  color: #fff;
+  filter: brightness(1.07);
+  transform: translateY(-2px);
+}
+button.primary:active:not(:disabled),
+.primary-link:active,
+.teach-btn:active:not(:disabled),
+.sc-play:active:not(:disabled),
+.play-btn:active,
+.tp-send:active:not(:disabled),
+.composer-box .send-btn:active:not(:disabled) {
+  box-shadow: var(--clay-brand-press);
+  transform: translateY(1px) scale(0.97);
+}
+button.primary, .primary-link { border-radius: 14px; padding: 10px 18px; }
+.sc-play { border-radius: 999px; }
+.tp-vbtn.main { color: #fff; }
+html.dark .chat .composer-box .send-btn:not(:disabled),
+html.dark .chat .composer-box .send-btn.stop { background: var(--clay-brand); color: #fff; }
+.composer-box .send-btn:disabled { background: transparent; box-shadow: var(--clay-in); color: var(--faint); }
+
+/* ---------- Clay: the light button family ---------- */
+button.secondary,
+.secondary-link,
+.sc-btn,
+.chip,
+.back,
+.theme-btn,
+.round-btn,
+.step-dot,
+.to-bottom,
+.new-chat,
+.tusome-btn,
+.format-opt,
+.tp-chip,
+.save-as .sc-btn,
+.speech-controls.compact .sc-play {
+  background: var(--clay);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow: var(--clay-shadow);
+  transition: transform 0.25s var(--ease-clay), box-shadow 0.2s, color 0.15s, background 0.2s;
+}
+html.dark :is(button.secondary, .secondary-link, .sc-btn, .chip, .back, .theme-btn, .round-btn, .step-dot, .to-bottom, .new-chat, .tusome-btn, .format-opt, .tp-chip, .speech-controls.compact .sc-play) {
+  border-color: rgba(255, 255, 255, 0.06);
+}
+:is(button.secondary, .secondary-link, .sc-btn, .chip, .back, .theme-btn, .round-btn, .step-dot, .to-bottom, .new-chat, .tusome-btn, .format-opt, .tp-chip):hover:not(:disabled) {
+  background: var(--clay);
+  border-color: rgba(255, 255, 255, 0.7);
+  box-shadow: var(--clay-shadow-hover);
+  transform: translateY(-2px);
+  color: var(--brand);
+}
+html.dark :is(button.secondary, .secondary-link, .sc-btn, .chip, .back, .theme-btn, .round-btn, .step-dot, .to-bottom, .new-chat, .tusome-btn, .format-opt, .tp-chip):hover:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.08);
+  color: color-mix(in srgb, var(--brand) 70%, #fff);
+}
+:is(button.secondary, .secondary-link, .sc-btn, .chip, .back, .theme-btn, .round-btn, .step-dot, .to-bottom, .new-chat, .tusome-btn, .format-opt, .tp-chip):active:not(:disabled) {
+  box-shadow: var(--clay-shadow-press);
+  transform: translateY(1px) scale(0.97);
+}
+button.secondary, .secondary-link { border-radius: 14px; }
+.speech-controls.compact .sc-play { color: var(--brand); }
+.format-opt { border-radius: var(--r-clay); }
+.format-opt.on { box-shadow: var(--clay-shadow-press), 0 0 0 2px var(--brand); }
+.step-dot.done { background: var(--clay); color: var(--brand); }
+.step-dot.now { background: var(--clay-brand); color: #fff; box-shadow: var(--clay-brand-shadow); }
+.tp-chip:hover:not(:disabled) svg { color: var(--brand); }
+.tp-chip svg { color: var(--brand); }
+
+/* small icon buttons: no body until hovered, then a soft clay bump */
+button.act,
+button.tool,
+.icon-btn,
+button.mini,
+.composer-box .c-plus,
+.composer-box .c-voice,
+.composer-tools .tool {
+  border: 0;
+  border-radius: 12px;
+  transition: transform 0.25s var(--ease-clay), box-shadow 0.2s, background 0.2s, color 0.15s;
+}
+:is(button.act, button.tool, .icon-btn, button.mini, .composer-box .c-plus, .composer-box .c-voice, .composer-tools .tool):hover:not(:disabled) {
+  background: var(--clay);
+  box-shadow: var(--clay-shadow);
+  color: var(--ink);
+  transform: translateY(-1px);
+}
+:is(button.act, button.tool, .icon-btn, button.mini, .composer-box .c-plus, .composer-box .c-voice):active:not(:disabled) {
+  box-shadow: var(--clay-shadow-press);
+  transform: scale(0.94);
+}
+.composer-box .c-plus, .composer-box .c-voice { border-radius: 50%; }
+.composer-box .c-voice.on { background: var(--clay); box-shadow: var(--clay-shadow-press); color: var(--brand); }
+
+/* ---------- Clay spheres: logos and avatars ---------- */
+.side-mark,
+.side-avatar,
+.ai-avatar,
+.empty-logo,
+.tp-avatar,
+.tp-empty-icon,
+.tp-mini {
+  background: linear-gradient(150deg,
+    color-mix(in srgb, var(--ai, var(--brand)) 58%, #fff) 0%,
+    var(--ai, var(--brand)) 50%,
+    color-mix(in srgb, var(--ai, var(--brand)) 75%, #000) 100%);
+  box-shadow:
+    0 10px 20px -10px color-mix(in srgb, var(--ai, var(--brand)) 80%, transparent),
+    inset 0 3px 5px rgba(255, 255, 255, 0.42),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.28);
+}
+.side-mark { border-radius: 13px; }
+.ai-avatar { width: 34px; height: 34px; }
+
+/* ---------- Inputs: pressed into the clay ---------- */
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+select,
+textarea {
+  background: rgba(255, 255, 255, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow: var(--clay-in);
+  border-radius: 12px;
+}
+html.dark :is(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']), select, textarea) {
+  background: rgba(8, 14, 28, 0.45);
+  border-color: rgba(255, 255, 255, 0.06);
+}
+:is(input, select, textarea):focus {
+  border-color: color-mix(in srgb, var(--brand) 55%, transparent);
+  box-shadow: var(--clay-in), 0 0 0 4px color-mix(in srgb, var(--brand) 18%, transparent);
+}
+/* inputs that sit inside their own box (message boxes, rename) stay bare */
+.composer-box textarea,
+.composer-box .c-input,
+.tp-compose input,
+.edit-box textarea {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+/* ---------- Side bar ---------- */
+.side-new {
+  background: linear-gradient(150deg,
+    color-mix(in srgb, var(--ai) 58%, #fff) 0%,
+    var(--ai) 52%,
+    color-mix(in srgb, var(--ai) 78%, #000) 100%);
+  color: #fff;
+  border: 0;
+  border-radius: 16px;
+  padding: 12px 14px;
+  box-shadow:
+    0 12px 22px -12px color-mix(in srgb, var(--ai) 90%, transparent),
+    inset 0 3px 6px rgba(255, 255, 255, 0.35),
+    inset 0 -4px 8px rgba(0, 0, 0, 0.28);
+  transition: transform 0.25s var(--ease-clay), box-shadow 0.2s, filter 0.2s;
+}
+html.dark .side-new { color: #fff; }
+.side-new:hover {
+  background: linear-gradient(150deg,
+    color-mix(in srgb, var(--ai) 58%, #fff) 0%,
+    var(--ai) 52%,
+    color-mix(in srgb, var(--ai) 78%, #000) 100%);
+  filter: brightness(1.08);
+  transform: translateY(-2px);
+  box-shadow:
+    0 16px 26px -12px color-mix(in srgb, var(--ai) 90%, transparent),
+    inset 0 3px 6px rgba(255, 255, 255, 0.35),
+    inset 0 -4px 8px rgba(0, 0, 0, 0.28);
+}
+.side-new:active {
+  transform: translateY(1px) scale(0.98);
+  box-shadow: inset 0 4px 9px rgba(0, 0, 0, 0.35), inset 0 -2px 4px rgba(255, 255, 255, 0.2);
+}
+.side-nav { border-bottom-color: color-mix(in srgb, var(--line) 55%, transparent); }
+.side-foot { border-top-color: color-mix(in srgb, var(--line) 55%, transparent); }
+.side-item,
+.conv-list li,
+.side-me {
+  border-radius: 14px;
+  transition: background 0.2s, box-shadow 0.2s, transform 0.25s var(--ease-clay);
+}
+.side-item:hover,
+.conv-list li:hover:not(.active),
+.side-me:hover {
+  background: rgba(255, 255, 255, 0.5);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+html.dark :is(.side-item:hover, .conv-list li:hover:not(.active), .side-me:hover) {
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.side-item.router-link-active,
+.conv-list li.active {
+  background: var(--clay);
+  box-shadow: var(--clay-shadow);
+}
+.conv-list li.active::before { top: 10px; bottom: 10px; left: 4px; width: 4px; border-radius: 4px; }
+.side-label, .conv-group-label { color: var(--muted); }
+
+/* ---------- The conversation ---------- */
+.chat-head { border-bottom: 1px solid transparent; }
+.chat-title { font-weight: 600; color: var(--ink); }
+
+.bubble {
+  background: var(--clay-brand);
+  color: #fff;
+  border-radius: 22px 22px 8px 22px;
+  padding: 11px 17px;
+  box-shadow: var(--clay-brand-shadow);
+}
+.edit-box { background: var(--glass-strong); border-radius: 22px; box-shadow: var(--clay-in); }
+
+.msg.assistant .answer {
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  border-radius: 8px 24px 24px 24px;
+  padding: 16px 20px;
+  box-shadow: 0 16px 36px -22px rgba(23, 42, 89, 0.35), inset 0 1px 0 rgba(255, 255, 255, 1);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html.dark .msg.assistant .answer {
+  background: rgba(30, 44, 72, 0.62);
+  border-color: rgba(255, 255, 255, 0.07);
+  box-shadow: 0 16px 36px -22px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.answer code { background: color-mix(in srgb, var(--brand) 10%, transparent); color: var(--ink); border-radius: 7px; }
+.answer pre { border-radius: 16px; background: #111a33; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 10px 24px -16px rgba(0, 0, 0, 0.6); }
+.answer blockquote {
+  border-left: 0;
+  margin: 0 0 14px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--gold) 12%, transparent);
+  box-shadow: inset 4px 0 0 var(--gold);
+  color: var(--ink-2);
+}
+.answer .table-wrap { border: 0; border-radius: 16px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--line) 70%, transparent); background: rgba(255, 255, 255, 0.4); }
+html.dark .answer .table-wrap { background: rgba(255, 255, 255, 0.02); }
+.answer th { background: color-mix(in srgb, var(--brand) 9%, transparent); }
+.answer th, .answer td { border-color: color-mix(in srgb, var(--line) 65%, transparent); }
+.msg-actions { opacity: 1; }
+
+/* the message box: a deep glass pill */
+.composer-box {
+  border-radius: 30px;
+  background: var(--glass-strong);
+  box-shadow: 0 22px 50px -24px rgba(23, 42, 89, 0.45), var(--glass-hi);
+}
+.composer-box.multi { border-radius: 26px; }
+.composer-box:focus-within {
+  border-color: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 22px 50px -22px rgba(23, 42, 89, 0.5), var(--glass-hi), 0 0 0 4px color-mix(in srgb, var(--brand) 16%, transparent);
+}
+html.dark .composer-box:focus-within { border-color: rgba(255, 255, 255, 0.12); }
+
+/* start screen */
+.hero { font-weight: 600; letter-spacing: -0.025em; }
+.starter-chip {
+  background: var(--clay);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  border-radius: 20px;
+  box-shadow: var(--clay-shadow);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  padding-left: 42px;
+  font-weight: 600;
+  color: var(--ink);
+  transition: transform 0.3s var(--ease-clay), box-shadow 0.2s;
+}
+html.dark .starter-chip { border-color: rgba(255, 255, 255, 0.06); }
+.starter-chip::before {
+  inset: 50% auto auto 16px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  background: linear-gradient(150deg, color-mix(in srgb, var(--chip-accent) 55%, #fff), var(--chip-accent) 60%, color-mix(in srgb, var(--chip-accent) 70%, #000));
+  box-shadow: 0 3px 6px -2px color-mix(in srgb, var(--chip-accent) 80%, transparent), inset 0 1px 2px rgba(255, 255, 255, 0.5);
+}
+.starter-chip:hover {
+  background: var(--clay);
+  border-color: rgba(255, 255, 255, 0.7);
+  box-shadow: var(--clay-shadow-hover);
+  transform: translateY(-3px);
+}
+.starter-chip:active { box-shadow: var(--clay-shadow-press); transform: translateY(1px) scale(0.98); }
+
+.to-bottom { border-radius: 50%; }
+.queued { background: var(--glass-strong); border-style: solid; border-color: var(--glass-line); border-radius: 16px; }
+
+/* ---------- Tabs, chips, switches, small parts ---------- */
+.tabs { background: rgba(255, 255, 255, 0.35); box-shadow: var(--clay-in); border-radius: 16px; padding: 5px; }
+html.dark .tabs { background: rgba(0, 0, 0, 0.2); }
+.tabs button { border-radius: 12px; }
+.tabs button.on { background: var(--clay); box-shadow: var(--clay-shadow); color: var(--brand); }
+.switch-track { background: rgba(23, 42, 89, 0.12); box-shadow: var(--clay-in); }
+.switch-dot { background: var(--clay); box-shadow: 0 2px 4px rgba(23, 42, 89, 0.3), inset 0 1px 2px #fff; }
+.switch input:checked + .switch-track { background: var(--clay-brand); box-shadow: inset 0 2px 4px rgba(5, 14, 48, 0.35); }
+.role-chip, .tag, .rating, .tp-page {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 2px 6px -3px rgba(23, 42, 89, 0.3);
+}
+.fb-btn { border-radius: 12px; }
+.fb-btn.on { background: var(--clay); box-shadow: var(--clay-shadow-press); }
+.progress { background: rgba(23, 42, 89, 0.1); box-shadow: var(--clay-in); height: 6px; }
+.progress-fill { background: var(--clay-brand); }
+.hint-box, .tutor-empty, .lesson-done {
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--brand) 8%, var(--glass));
+  border: 1px solid var(--glass-line);
+  box-shadow: var(--glass-hi);
+}
+.file-ready { border-radius: 18px; background: var(--glass-strong); border-color: var(--glass-line); box-shadow: var(--clay-shadow); }
+.file-chip { border-radius: 12px; background: var(--clay); border-color: rgba(255, 255, 255, 0.7); box-shadow: var(--clay-shadow); }
+.sel-toolbar, .sel-toolbar::after { background: rgba(14, 22, 44, 0.86); }
+.sel-toolbar { border-radius: 16px; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 16px 32px -12px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1); }
+.no-paste-note { background: rgba(14, 22, 44, 0.86); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.doc-preview, .paper { border-color: var(--glass-line); box-shadow: var(--glass-shadow); border-radius: var(--r-glass); }
+.result-image { border-radius: 18px; }
+.player-bar { background: var(--glass-soft); box-shadow: var(--clay-in); border-radius: 22px; }
+
+/* ---------- Explain panel beside Tusome's readers (Tutor.vue) ---------- */
+.tp { background: transparent; position: relative; isolation: isolate; }
+.tp::before {
+  content: '';
+  position: absolute;
+  inset: -20%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(40% 30% at 20% 30%, rgba(27, 63, 160, 0.22), transparent 70%),
+    radial-gradient(35% 28% at 85% 70%, rgba(217, 165, 32, 0.2), transparent 70%),
+    var(--bg);
+  animation: liquid-drift 40s ease-in-out infinite alternate;
+}
+.tp-head {
+  background: linear-gradient(150deg, color-mix(in srgb, var(--voice-bar, #0f2563) 85%, #fff 0%), var(--voice-bar, #0f2563));
+  box-shadow: 0 12px 30px -16px rgba(5, 14, 48, 0.6), inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+}
+.tp-source, .tp-quote, .tp-status, .tp-pageread {
+  background: var(--glass-strong);
+  border: 1px solid var(--glass-line);
+  border-radius: 18px;
+  box-shadow: 0 12px 28px -20px rgba(23, 42, 89, 0.4), var(--glass-hi);
+}
+.tp-answer {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  border-radius: 8px 22px 22px 22px;
+  box-shadow: 0 16px 36px -22px rgba(23, 42, 89, 0.38), inset 0 1px 0 #fff;
+}
+html.dark .tp-answer { background: rgba(30, 44, 72, 0.62); border-color: rgba(255, 255, 255, 0.07); box-shadow: 0 16px 36px -22px rgba(0, 0, 0, 0.7); }
+.tp-ask { background: var(--clay-brand); box-shadow: var(--clay-brand-shadow); border-radius: 20px 20px 8px 20px; }
+.tp-voice { background: var(--clay-brand); box-shadow: var(--clay-brand-shadow); }
+.tp-foot { border-radius: 24px 24px 0 0; border-bottom: 0; }
+.tp-compose { background: rgba(255, 255, 255, 0.5); box-shadow: var(--clay-in); border: 1px solid rgba(255, 255, 255, 0.6); border-radius: 18px; }
+html.dark .tp-compose { background: rgba(8, 14, 28, 0.45); border-color: rgba(255, 255, 255, 0.06); }
+.tp-compose:focus-within { background: rgba(255, 255, 255, 0.75); box-shadow: var(--clay-in), 0 0 0 4px color-mix(in srgb, var(--brand) 16%, transparent); }
+html.dark .tp-compose:focus-within { background: rgba(8, 14, 28, 0.6); }
+.tp-send { border-radius: 14px; }
+.tp-listen { border: 0; background: var(--clay); color: var(--brand); box-shadow: var(--clay-shadow); }
+.tp-listen:hover:not(:disabled), .tp-listen.on { background: var(--clay-brand); color: #fff; box-shadow: var(--clay-brand-shadow); }
+
+/* ---------- Phones ---------- */
+@media (max-width: 760px) {
+  .chat, .chat-layout.side-closed .chat { margin: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .chat::after { display: none; }
+  .chat-layout { grid-template-columns: 1fr; }
+  .sidebar { margin: 0; height: auto; border-radius: 0 26px 26px 0; background: var(--glass-strong); }
+  .composer-box { border-radius: 26px; }
+  .bubble { border-radius: 20px 20px 6px 20px; }
+  .msg.assistant .answer { padding: 14px 16px; border-radius: 6px 20px 20px 20px; }
+  .chat-head { background: var(--glass-strong); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); border-bottom: 1px solid var(--glass-line); }
+}
+
+/* ---------- Less motion, less see-through, no blur support ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .shell::before, .tp::before { animation: none; }
+  :is(button, .primary-link, .secondary-link, .starter-chip, .side-new, .side-item, .conv-list li) { transition: none !important; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root { --glass: #f7f9fe; --glass-strong: #ffffff; --glass-soft: #f2f5fc; }
+  html.dark { --glass: #172238; --glass-strong: #1c2a44; --glass-soft: #141e32; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root { --glass: rgba(255, 255, 255, 0.9); --glass-strong: #fff; --glass-soft: rgba(255, 255, 255, 0.82); }
+  html.dark { --glass: rgba(20, 30, 52, 0.94); --glass-strong: #1c2a44; --glass-soft: rgba(20, 30, 52, 0.88); }
+}
+
+/* The "Tusome AI" mark in the top bar and on the sign-in page: a small clay tile */
+.brand::before {
+  background: linear-gradient(#fff, #fff) center / 8px 8px no-repeat, var(--clay-brand);
+  box-shadow: var(--clay-brand-shadow);
+  border-radius: 8px;
+}
+.brand::after { content: none; }
+
+/* =====================================================================================
+   Tusome's own colours for every assistant. Royal blue #1B3FA0 is the colour of everything you
+   press, deep blue #14307D the bands, gold #D9A520 the accent, cream #FAF5E8 the warm page.
+   Each assistant used to bring its own colour (green, violet, brown, pink); now they all look
+   like Tusome. The assistant's name and words still say which one it is.
+   ===================================================================================== */
+/* !important: Chat.vue sets each assistant's own colour on the side bar itself (an inline style) */
+.sidebar, .shell, .tp { --ai: #1b3fa0 !important; }
+html.dark .sidebar, html.dark .shell, html.dark .tp { --ai: #2f55c4 !important; }
+:root { --bg: #f4f1ea; --cream: #faf5e8; --deep: #14307d; }
+html.dark { --bg: #0b1120; }
+.shell::before {
+  background:
+    radial-gradient(34% 30% at 16% 20%, rgba(27, 63, 160, 0.26), transparent 70%),
+    radial-gradient(30% 26% at 86% 12%, rgba(217, 165, 32, 0.3), transparent 70%),
+    radial-gradient(40% 36% at 74% 84%, rgba(27, 63, 160, 0.2), transparent 72%),
+    radial-gradient(28% 26% at 24% 86%, rgba(217, 165, 32, 0.18), transparent 70%),
+    radial-gradient(34% 32% at 52% 50%, rgba(250, 245, 232, 0.7), transparent 72%);
+}
+/* gold: the sparkle beside the greeting, the "you are here" mark, the spoken-word marker */
+.hero-mark { color: var(--gold); }
+.hero-mark svg { color: var(--gold); }
+.conv-list li.active::before { background: var(--gold); }
+.starter-chip:nth-child(1) { --chip-accent: #1b3fa0; }
+.starter-chip:nth-child(2) { --chip-accent: #d9a520; }
+.starter-chip:nth-child(3) { --chip-accent: #14307d; }
+.starter-chip:nth-child(4) { --chip-accent: #e5b836; }
+.tag, .role-chip { background: color-mix(in srgb, var(--brand) 12%, transparent); color: var(--brand); }
+.role-chip[data-role] { background: color-mix(in srgb, var(--gold) 20%, transparent); color: #7a5a0c; }
+html.dark .role-chip[data-role] { background: color-mix(in srgb, var(--gold) 22%, transparent); color: #f3d27a; }
+.eyebrow, .step-label { color: var(--gold); }
+.tp-head { background: linear-gradient(150deg, #1b3fa0, var(--deep)); }
+.tp-icon.active { background: linear-gradient(150deg, #f0cd6a, var(--gold)); color: var(--deep); }
+
+/* ---------- Using the whole screen ----------
+   Big screens: the conversation and the message box grow wider (up to 920px) and the side bar a
+   little, so a 1920px screen is not one thin column in a sea of space. Small laptops: the side
+   bar narrows so the chat keeps its room. */
+.thread-inner, .empty, .composer-wrap > * { max-width: 800px; }
+@media (min-width: 1500px) {
+  .chat-layout { grid-template-columns: 300px 1fr; }
+  .thread-inner, .empty, .composer-wrap > * { max-width: 920px; }
+  .answer { font-size: 16px; }
+  .hero { font-size: 32px; }
+  .starter-chips { max-width: 760px; }
+  .page { max-width: 1240px; }
+}
+@media (min-width: 761px) and (max-width: 1100px) {
+  .chat-layout { grid-template-columns: 240px 1fr; }
+  .thread { padding: 22px 18px 10px; }
+}
+
+/* ---------- Phones ---------- */
+@media (max-width: 760px) {
+  /* the chat fills the screen edge to edge; the drawer slides over it */
+  .shell.chat-route .chat-layout { height: 100dvh; }
+  .shell.embedded.chat-route .chat-layout { height: 100dvh; }
+  .chat { height: 100%; }
+  .chat-head { position: sticky; top: 0; z-index: 3; padding: 6px 8px; min-height: 48px; }
+  .thread { padding: 14px 12px 8px; }
+  .msg { gap: 10px; margin-bottom: 18px; }
+  .ai-avatar { width: 28px; height: 28px; }
+  .user-wrap { max-width: 86%; }
+  .answer { font-size: 15px; line-height: 1.65; }
+  .answer pre { font-size: 12.5px; }
+  .composer-wrap { padding: 6px 10px calc(6px + env(safe-area-inset-bottom)); }
+  .composer-box { border-radius: 24px; }
+  .hero { font-size: 22px; }
+  .starter-chips { padding: 0 4px; }
+  .starter-chip { min-height: 48px; padding: 11px 14px 11px 38px; }
+  .page { padding: 16px 12px 40px; }
+  .card { padding: 18px 16px; border-radius: 20px; }
+  .create-grid { gap: 12px; }
+  .sidebar { position: fixed; top: 0; bottom: 0; left: 0; margin: 0; height: auto; }
+  .sidebar::after { display: none; }
+  .topbar { padding: 0 12px; gap: 10px; }
+}
+@media (min-width: 761px) {
+  .chat-layout.side-closed .sidebar { margin: 0; border: 0; box-shadow: none; }
+  .chat-layout.side-closed .sidebar::after { display: none; }
+}
+/* the logo tile, the AI's avatar and the greeting's sparkle carry the assistant's colour inline
+   (Chat.vue): Tusome's blue and gold win */
+.side-mark, .ai-avatar {
+  background: linear-gradient(150deg, color-mix(in srgb, var(--ai) 58%, #fff) 0%, var(--ai) 50%, color-mix(in srgb, var(--ai) 75%, #000) 100%) !important;
+}
+.hero-mark { color: var(--gold) !important; }
