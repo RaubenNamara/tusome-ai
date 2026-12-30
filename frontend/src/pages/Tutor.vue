@@ -54,6 +54,18 @@ function listenPage() {
   player.play(PAGE_OWNER, text)
 }
 
+// One to three words is a term: shown large at the top like a dictionary entry, and the server
+// answers with its meaning (documents.py is_term)
+const term = computed(() => {
+  const r = current.value
+  if (!r || r.mode === 'wholepage') return ''
+  const s = r.selection.trim()
+  return s.length <= 40 && s.split(/\s+/).length <= 3 && /\p{L}/u.test(s) && !/[\d=+*/^<>]/.test(s) ? s : ''
+})
+
+// Its card stands for the first question, which would only say the same word again
+const asWord = computed(() => !!term.value && current.value?.mode === 'explain')
+
 const LABEL: Record<Mode, string> = {
   explain: 'Explain', simpler: 'Explain more simply', example: 'Give examples of', quiz: 'Quiz me on', teach: 'How do I teach', wholepage: 'Explain the page',
 }
@@ -87,6 +99,8 @@ function tell(type: 'ready' | 'close') {
 }
 
 function scrollDown() {
+  // A word's meaning is short: keep its card in view above it
+  if (asWord.value && thread.value.length <= 2) return
   nextTick(() => panel.value?.scrollTo({ top: panel.value.scrollHeight }))
 }
 
@@ -142,7 +156,9 @@ function explain(mode: Mode, fresh = false) {
   }
   const short = r.selection.length > 140 ? `${r.selection.slice(0, 140)}...` : r.selection
   const pageName = r.meta.page ? `page ${r.meta.page}` : 'this page'
-  const shown = mode === 'wholepage' ? `Explain ${pageName}` : `${LABEL[mode]}: "${short}"`
+  const shown = mode === 'wholepage' ? `Explain ${pageName}`
+    : mode === 'explain' && term.value ? `What does "${short}" mean?`
+    : `${LABEL[mode]}: "${short}"`
   run(
     (onEvent, signal) =>
       streamPost('/api/tutor/explain', {
@@ -163,6 +179,7 @@ const INTROS: Partial<Record<Mode, string[]>> = {
   quiz: ['Here are some questions for you.', 'Let us test what you know.'],
 }
 function introFor(mode: Mode, pageName: string): string {
+  if (mode === 'explain' && term.value) return `${term.value}.`
   if (mode === 'wholepage') return pick([`Let us go through ${pageName}.`, `Okay, here is ${pageName} explained.`, `Let me take you through ${pageName}.`])
   const list = INTROS[mode]
   return list ? pick(list) : ''
@@ -295,7 +312,7 @@ onBeforeUnmount(() => {
       <span class="tp-source-title">{{ current.meta.title || 'Untitled' }}</span>
       <span v-if="current.meta.page" class="tp-page">Page {{ current.meta.page }}</span>
       <button
-        v-if="current.selection && !reading"
+        v-if="current.selection && !reading && !term"
         class="tp-listen"
         :class="{ on: pageMine && player.state.playing }"
         :disabled="pageMine && player.state.loading"
@@ -308,7 +325,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
     <!-- Reading the page aloud: the words light up as they are read -->
-    <div v-if="current && pageMine && player.state.sentences.length" class="tp-pageread">
+    <div v-if="current && !term && pageMine && player.state.sentences.length" class="tp-pageread">
       <div class="tp-pageread-head">
         <span>Reading this page aloud</span>
         <button class="tp-vbtn" title="Replay sentence" @click="player.replaySentence()">
@@ -350,11 +367,21 @@ onBeforeUnmount(() => {
           <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8L12 2zm6 11l.9 2.6 2.6.9-2.6.9L18 20l-.9-2.6-2.6-.9 2.6-.9L18 13z" /></svg>
         </span>
         <h2>Ask me about what you are reading</h2>
-        <p>Press <strong>AI Explainer</strong> at the top of any eNote page, or select some text in an eNote and choose <strong>Explain with {{ assistant.info?.name ?? 'the tutor' }}</strong>.</p>
+        <ul class="tp-how">
+          <li><strong>A word</strong><span>Double-click it, or press and hold it on a phone, then choose Explain this word.</span></li>
+          <li><strong>A statement</strong><span>Select it, then choose Explain this, Simpler or Example.</span></li>
+          <li><strong>A whole eNote page</strong><span>Press AI Explainer at the top of the page.</span></li>
+        </ul>
       </div>
 
       <template v-else>
-        <details v-if="current.selection && !reading" class="tp-quote">
+        <div v-if="term && !reading" class="tp-term">
+          <span class="tp-term-word">{{ term }}</span>
+          <button class="tp-term-say" :aria-label="`Hear ${term}`" :disabled="pageMine && player.state.loading" @click="listenPage">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z" /><path d="M15.5 8.5a5 5 0 010 7" /></svg>
+          </button>
+        </div>
+        <details v-else-if="current.selection && !reading" class="tp-quote">
           <summary>
             <span class="tp-quote-label">{{ current.mode === 'wholepage' ? 'Text on this page' : 'Selected text' }}</span>
             <span class="tp-quote-peek">{{ current.selection.slice(0, 140) }}</span>
@@ -370,7 +397,7 @@ onBeforeUnmount(() => {
           This page has no text the tutor can read: it is probably a picture. Try another page, or type your question about it below.
         </div>
 
-        <div v-for="(m, i) in thread" :key="i" class="tp-msg" :class="m.sender">
+        <div v-for="(m, i) in thread" :key="i" class="tp-msg" :class="[m.sender, { 'tp-msg-none': i === 0 && asWord, 'tp-msg-word': i === 1 && asWord }]">
           <div v-if="m.sender === 'user'" class="tp-ask">{{ m.content }}</div>
           <div v-else class="tp-answer" :class="{ live: live.state.owner === `tp-${i}` }">
             <div class="tp-answer-head">

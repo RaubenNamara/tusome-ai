@@ -35,6 +35,11 @@ const lines = computed<Line[]>(() => {
   return out
 })
 
+/** The label a word's meaning starts each line with (documents.py WORD_LAYOUT), kept bold as it is read. */
+function label(line: Line, i: number, text: string): string {
+  return line.items[0].i === i ? (/^(Meaning|On this page|Example):/.exec(text)?.[0] ?? '') : ''
+}
+
 /** Whether the part still being written starts a line of its own, and what kind. */
 const tailLine = computed<LineKind | null>(() => {
   const used = props.live.state.used
@@ -65,7 +70,7 @@ watch(
             lead: s.lead,
           }"
           @click="live.seek(i)"
-          >{{ s.text }}</span
+          ><strong v-if="label(line, i, s.text)">{{ label(line, i, s.text) }}</strong>{{ s.text.slice(label(line, i, s.text).length) }}</span
         >{{ ' ' }}
       </template>
       <template v-if="n === lines.length - 1 && !tailLine">

@@ -1040,3 +1040,27 @@ html.dark .empty-steps b { color: #1c1a10; background: #e9c25a; }
 }
 .to-tusome-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 200px; }
 .to-tusome-text strong { font-size: 14.5px; color: var(--ink); }
+
+/* ---------- Tutor panel: a word picked out of the page, and how to ask ---------- */
+.tp-term {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 14px 14px 14px 18px;
+  border-radius: 20px;
+  background: var(--clay);
+  box-shadow: var(--clay-shadow);
+  animation: tp-rise 0.35s 0.05s both;
+}
+.tp-term-word { flex: 1; min-width: 0; font-family: var(--font-read); font-size: 24px; font-weight: 600; line-height: 1.25; color: var(--ink); overflow-wrap: anywhere; }
+.tp-term-say { flex: none; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 14px; background: var(--clay-brand); color: #fff; box-shadow: var(--clay-brand-shadow); }
+.tp-term-say:active:not(:disabled) { transform: scale(0.94); }
+
+/* the card says the word already */
+.tp-msg-none { display: none; }
+.tp-msg-word .spoken.live .sentence.lead { display: none; }
+
+.tp-how { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 10px; text-align: left; }
+.tp-how li { display: grid; gap: 3px; padding: 12px 16px; border-radius: 16px; background: var(--clay); box-shadow: var(--clay-shadow); font-size: 13.5px; line-height: 1.5; color: var(--ink-2); }
+.tp-how strong { color: var(--ink); font-size: 14px; }

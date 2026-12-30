@@ -211,6 +211,26 @@ def test_tutor_panel_rules(client):
     assert "book \"Physics Book\", page 12" in (events(client.post("/api/tutor/explain", headers=hs, json={**base, "mode": "explain"})) and client.fake.last_prompt[-1].content)
 
 
+def test_tutor_defines_a_selected_word(client):
+    h = login(client, "stu")
+    src = {"kind": "library", "title": "Biology Book", "subject": "BIO", "class_level": "S.1", "page": 4}
+    passage = "Water enters the root hairs by osmosis. The cell wall supports the cell. v = u + at."
+
+    def asked(selection, mode="explain"):
+        ev = events(client.post("/api/tutor/explain", headers=h, json={
+            "mode": mode, "selection": selection, "context": passage, "source": src}))
+        assert any(e["type"] == "done" for e in ev), ev
+        return client.fake.last_prompt
+
+    for term in ("osmosis", "root hairs"):
+        p = asked(term)
+        assert "**Meaning:**" in p[0].content and "**On this page:**" in p[0].content
+        assert f'Explain the word: "{term}"' in p[-1].content and "Water enters the root hairs" in p[-1].content
+    # a statement, a formula and the other buttons keep their own way of explaining
+    for selection, mode in (("The cell wall supports the cell.", "explain"), ("v = u", "explain"), ("osmosis", "simpler")):
+        assert "**Meaning:**" not in asked(selection, mode)[0].content
+
+
 def test_tutor_panel_explains_a_whole_page(client):
     h = login(client, "stu")
     page = "Barter trade. It is the exchange of goods for goods. Advantages: no money is needed. It reduces surplus."

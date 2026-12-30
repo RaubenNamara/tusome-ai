@@ -64,6 +64,31 @@ def layout(lb: dict[str, str]) -> str:
     )
 
 
+# A word or short term picked out of a page: its meaning, and its sense on that page. Fixed labels,
+# like a dictionary entry (the varied ones above are for explaining a passage).
+WORD_LAYOUT = (
+    "Write exactly these three parts, each on its own line, starting with its label in bold:\n"
+    "**Meaning:** what it means in this subject, in one short sentence of everyday words.\n"
+    "**On this page:** one short sentence on what it refers to in the passage. If the passage uses it in "
+    "a special sense, give that sense.\n"
+    "**Example:** one short sentence using it, from everyday life in Uganda where it fits.\n"
+    "Do not define the word with the word itself. Nothing before or after the three parts.\n\n"
+    "A model answer for the word \"evaporation\" in a passage about drying clothes:\n"
+    "**Meaning:** The change of a liquid into a gas from its surface, without boiling.\n"
+    "**On this page:** It is how the water leaves the wet clothes and goes into the air.\n"
+    "**Example:** A wet floor dries by evaporation after it has been mopped.\n\n"
+    "Now explain the selected word the same way. "
+)
+WORD_MAX = 3  # up to three words is a term; more is a statement
+WORD_CHARS = 40
+
+
+def is_term(selection: str) -> bool:
+    """One to three words, not a sum or a formula: something to define, not a statement to explain."""
+    return (len(selection) <= WORD_CHARS and len(selection.split()) <= WORD_MAX
+            and any(c.isalpha() for c in selection) and not any(c.isdigit() or c in "=+*/^<>" for c in selection))
+
+
 # Every explanation is brief and simple; an example only when it helps.
 BRIEF = (
     "Be brief and simple: short sentences, everyday words, the main idea first. Do not repeat the "
@@ -77,6 +102,12 @@ MODES = {
         "Explain",
         BRIEF + "Explain the selected text from the note to the learner. Use the surrounding passage only for "
         "context. {layout}",
+    ),
+    # A single word or term selected on a page (tutor_explain chooses it)
+    "word": (
+        "Explain the word",
+        "Be brief and simple. The learner selected one word or term while reading and needs to know what it "
+        "means. " + WORD_LAYOUT,
     ),
     "simpler": (
         "Explain more simply",
@@ -120,7 +151,7 @@ MODES = {
     ),
 }
 # Length caps (tokens) so an answer cannot run on; prompts aim well below them.
-MAX_TOKENS = {"explain": 300, "simpler": 140, "example": 320, "overview": 200, "page": 300, "quiz": 400, "teach": 500, "wholepage": 450}
+MAX_TOKENS = {"explain": 300, "word": 170, "simpler": 140, "example": 320, "overview": 200, "page": 300, "quiz": 400, "teach": 500, "wholepage": 450}
 
 
 class DocumentOut(BaseModel):
@@ -350,10 +381,10 @@ def explain_stream(db: Session, user: User, *, mode: str, selection: str, contex
     return reply_stream(db, user, conv, content, context=context, instruction=instruction,
                         llm=model_choice.llm_for(model_choice.default_model(db, user)),
                         max_tokens=MAX_TOKENS.get(mode), pieces=pieces, system=system, on_answer=on_answer,
-                        end_after=f"{labels['example']}:" if labels else None,
+                        end_after=f"{labels['example']}:" if labels else "Example:" if mode == "word" else None,
                         # Explain buttons and lesson parts stand on their own; typed follow-up
                         # questions (the chat endpoint) still get the whole conversation.
-                        with_history=mode not in ("explain", "page", "simpler", "example", "overview", "wholepage"))
+                        with_history=mode not in ("explain", "word", "page", "simpler", "example", "overview", "wholepage"))
 
 
 # ---------------------------------------------------------------- tutor inside Tusome's readers
@@ -472,6 +503,7 @@ async def tutor_explain(body: TutorExplainIn, user: User = Depends(current_user)
                               conversation_id=body.conversation_id,
                               new_title=f"{src.title or kind.title()}: {page_name}",
                               content=f'Explain {page_name} of the {kind} "{src.title or "untitled"}".')
-    return explain_stream(db, user, mode=body.mode, selection=selection, context=context,
+    mode = "word" if body.mode == "explain" and is_term(selection) else body.mode
+    return explain_stream(db, user, mode=mode, selection=selection, context=context,
                           conversation_id=body.conversation_id,
                           new_title=f"{src.title or kind.title()}: {selection[:40]}")
