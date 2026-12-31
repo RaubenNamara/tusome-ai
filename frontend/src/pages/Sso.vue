@@ -58,7 +58,7 @@ onMounted(async () => {
   <div class="login-page">
     <div v-if="error" class="card login-card">
       <div class="brand big">Tusome <span>AI</span></div>
-      <p class="error">{{ error }}</p>
+      <p class="error" role="alert">{{ error }}</p>
       <a v-if="loginUrl" class="primary-link" :href="loginUrl" target="_top">Sign in to Tusome</a>
       <a v-if="tusomeUrl && !embedded.on" class="muted small" :href="tusomeUrl">I have signed in, try again</a>
     </div>

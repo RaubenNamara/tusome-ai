@@ -38,6 +38,11 @@ class User(Base):
     conversations: Mapped[list["Conversation"]] = relationship(back_populates="user")
 
     @property
+    def from_tusome(self) -> bool:
+        """Signs in through Tusome: there is no password here to change."""
+        return self.external_id is not None
+
+    @property
     def can_dashboard(self) -> bool:
         """The AI Dashboard (library, training, models) is for the Tusome team: admins who come from
         Tusome's developer portal (role dev_admin in the pass) or Tusome AI's own admin logins. A

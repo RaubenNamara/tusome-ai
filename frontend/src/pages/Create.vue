@@ -111,15 +111,37 @@ function sendToTusome() {
   sent.value = true
 }
 
+const converting = ref<DocFormat | ''>('')
+async function save(f: MadeFile) {
+  error.value = ''
+  try {
+    await downloadFile(f)
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Could not get the file'
+  }
+}
 async function alsoAs(fmt: DocFormat) {
   if (!file.value) return
-  const f = await api<MadeFile>(`/api/files/${file.value.id}/convert`, { method: 'POST', body: JSON.stringify({ format: fmt }) })
-  extra.value.push(f)
-  await downloadFile(f)
+  if (converting.value) return
+  converting.value = fmt
+  error.value = ''
+  try {
+    const f = await api<MadeFile>(`/api/files/${file.value.id}/convert`, { method: 'POST', body: JSON.stringify({ format: fmt }) })
+    extra.value.push(f)
+    await downloadFile(f)
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : `Could not make the ${FORMAT_LABEL[fmt]} file`
+  } finally {
+    converting.value = ''
+  }
 }
 
 onMounted(async () => {
-  templates.value = await api<Template[]>('/api/create/templates')
+  try {
+    templates.value = await api<Template[]>('/api/create/templates')
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Could not load the kinds of document'
+  }
   try {
     imagesReady.value = (await api<{ images: boolean }>('/api/health')).images
   } catch {
@@ -140,10 +162,10 @@ onBeforeUnmount(() => {
         <h1>Create</h1>
         <p class="muted">Tusome AI writes it, you download it. Always read it through before you use it.</p>
       </div>
-      <div class="tabs create-tabs" role="tablist">
-        <button :class="{ on: kind === 'document' }" @click="kind = 'document'; reset()">Document</button>
-        <button :class="{ on: kind === 'chart' }" @click="kind = 'chart'; reset()">Chart</button>
-        <button :class="{ on: kind === 'image' }" @click="kind = 'image'; reset()">Picture</button>
+      <div class="tabs create-tabs" role="group" aria-label="What to make">
+        <button :class="{ on: kind === 'document' }" :aria-pressed="kind === 'document'" @click="kind = 'document'; reset()">Document</button>
+        <button :class="{ on: kind === 'chart' }" :aria-pressed="kind === 'chart'" @click="kind = 'chart'; reset()">Chart</button>
+        <button :class="{ on: kind === 'image' }" :aria-pressed="kind === 'image'" @click="kind = 'image'; reset()">Picture</button>
       </div>
       <RouterLink to="/files" class="secondary-link create-files">My files</RouterLink>
     </header>
@@ -165,6 +187,7 @@ onBeforeUnmount(() => {
               type="button"
               class="format-opt"
               :class="{ on: format === f.id }"
+              :aria-pressed="format === f.id"
               @click="format = f.id"
             >
               <span class="fmt-file" :data-fmt="f.id" aria-hidden="true">{{ FILE_MARK[f.id] ?? f.label.charAt(0) }}</span>
@@ -220,8 +243,8 @@ onBeforeUnmount(() => {
           <p class="muted empty-sub">Fill in the steps on the left, then press Create. You can download it here when it is ready.</p>
           <button type="button" class="link" @click="prompt = placeholder">Try the example</button>
         </div>
-        <p v-if="status" class="status-line"><span class="spinner"></span>{{ status }}</p>
-        <p v-if="error" class="error">{{ error }}</p>
+        <p v-if="status" class="status-line" role="status"><span class="spinner"></span>{{ status }}</p>
+        <p v-if="error" class="error" role="alert">{{ error }}</p>
 
         <div v-if="file" class="file-ready">
           <span class="fmt-badge big" :data-fmt="file.format">{{ FORMAT_LABEL[file.format] }}</span>
@@ -229,12 +252,12 @@ onBeforeUnmount(() => {
             <strong>{{ file.title }}</strong>
             <span class="muted small">Saved in My files</span>
           </div>
-          <button class="primary" @click="downloadFile(file)">Download</button>
+          <button class="primary" @click="save(file)">Download</button>
         </div>
         <div v-if="file && file.kind === 'document'" class="also-as">
           <span class="muted small">Also as</span>
-          <button v-for="f in FORMATS.filter((x) => x.id !== file!.format)" :key="f.id" class="sc-btn" @click="alsoAs(f.id)">
-            {{ f.label }}
+          <button v-for="f in FORMATS.filter((x) => x.id !== file!.format)" :key="f.id" class="sc-btn" :disabled="!!converting" @click="alsoAs(f.id)">
+            {{ converting === f.id ? 'Making it…' : f.label }}
           </button>
         </div>
         <div v-if="handoff && handoff.count" class="to-tusome">

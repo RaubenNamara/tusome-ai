@@ -138,7 +138,7 @@ async function run(send: (onEvent: (e: StreamEvent) => void, signal: AbortSignal
       }
     }, abort.signal)
   } catch (e) {
-    if (!(e instanceof DOMException && e.name === 'AbortError')) error.value = e instanceof Error ? e.message : 'Failed'
+    if (!(e instanceof DOMException && e.name === 'AbortError')) error.value = e instanceof Error ? e.message : 'That did not work. Please try again.'
     if (!reply.content) thread.value = thread.value.filter((m) => m !== reply)
     if (live.state.owner === owner) live.feed(reply.content, true)
   } finally {
@@ -293,12 +293,13 @@ onBeforeUnmount(() => {
           :class="{ active: speakLive }"
           :title="speakLive ? 'Voice on: reads each sentence as it is written' : 'Voice off'"
           :aria-pressed="speakLive"
+          aria-label="Read answers aloud"
           @click="speakLive = !speakLive"
         >
           <svg v-if="speakLive" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z" /><path d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13" /></svg>
           <svg v-else viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z" /><path d="M22 9l-6 6M16 9l6 6" /></svg>
         </button>
-        <button class="tp-icon" title="Close" @click="tell('close')">
+        <button class="tp-icon" title="Close" aria-label="Close" @click="tell('close')">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
         </button>
       </div>
@@ -328,10 +329,10 @@ onBeforeUnmount(() => {
     <div v-if="current && !term && pageMine && player.state.sentences.length" class="tp-pageread">
       <div class="tp-pageread-head">
         <span>Reading this page aloud</span>
-        <button class="tp-vbtn" title="Replay sentence" @click="player.replaySentence()">
+        <button class="tp-vbtn" title="Replay sentence" aria-label="Replay sentence" @click="player.replaySentence()">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 103-6.7L3 8" /><path d="M3 3v5h5" /></svg>
         </button>
-        <button class="tp-vbtn" title="Stop" @click="player.stop()">
+        <button class="tp-vbtn" title="Stop" aria-label="Stop" @click="player.stop()">
           <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
         </button>
       </div>
@@ -344,16 +345,16 @@ onBeforeUnmount(() => {
       <span class="tp-eq" :class="{ paused: live.state.paused || !live.state.playing }" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
       <span class="tp-voice-text">{{ live.state.paused ? 'Paused' : live.state.playing ? 'Reading aloud' : 'Getting ready...' }}</span>
       <div class="tp-voice-btns">
-        <button v-if="live.state.paused" class="tp-vbtn main" title="Continue" @click="live.resume()">
+        <button v-if="live.state.paused" class="tp-vbtn main" title="Continue" aria-label="Continue" @click="live.resume()">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M7 5v14l12-7z" /></svg>
         </button>
-        <button v-else class="tp-vbtn main" title="Pause" @click="live.pause()">
+        <button v-else class="tp-vbtn main" title="Pause" aria-label="Pause" @click="live.pause()">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M7 5h4v14H7zM13 5h4v14h-4z" /></svg>
         </button>
-        <button class="tp-vbtn" title="Replay sentence" :disabled="!live.state.sentences.length" @click="live.replaySentence()">
+        <button class="tp-vbtn" title="Replay sentence" aria-label="Replay sentence" :disabled="!live.state.sentences.length" @click="live.replaySentence()">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 103-6.7L3 8" /><path d="M3 3v5h5" /></svg>
         </button>
-        <button class="tp-vbtn" title="Stop voice" @click="live.stop()">
+        <button class="tp-vbtn" title="Stop voice" aria-label="Stop voice" @click="live.stop()">
           <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
         </button>
       </div>
@@ -419,7 +420,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
-        <p v-if="error" class="tp-warn">{{ error }}</p>
+        <p v-if="error" class="tp-warn" role="alert">{{ error }}</p>
       </template>
     </main>
 
@@ -432,8 +433,8 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <form class="tp-compose" @submit.prevent="askFollowUp">
-        <input v-model="followUp" :disabled="!conversationId || busy" maxlength="2000" :placeholder="conversationId ? 'Ask a follow-up question...' : 'Ask after the first explanation'" />
-        <button class="tp-send" :disabled="!followUp.trim() || !conversationId || busy" title="Ask">
+        <input v-model="followUp" aria-label="Follow-up question" :disabled="!conversationId || busy" maxlength="2000" :placeholder="conversationId ? 'Ask a follow-up question...' : 'Ask after the first explanation'" />
+        <button class="tp-send" :disabled="!followUp.trim() || !conversationId || busy" title="Ask" aria-label="Ask">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
         </button>
       </form>

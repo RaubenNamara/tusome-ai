@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api, auth, clearSession, embedded, ROLE_LABEL, streamPost, type Conversation, type Message, type StreamEvent } from '../lib/api'
+import { api, ApiError, auth, clearSession, embedded, ROLE_LABEL, streamPost, type Conversation, type Message, type StreamEvent } from '../lib/api'
 import { theme, toggleDark } from '../lib/theme'
 import { assistant } from '../lib/assistant'
 import { formatAnswer } from '../lib/format'
@@ -11,6 +11,7 @@ import FeedbackButtons from '../components/FeedbackButtons.vue'
 import LiveText from '../components/LiveText.vue'
 import ModelPicker from '../components/ModelPicker.vue'
 import { models } from '../lib/models'
+import { sure } from '../lib/ask'
 import SaveAs from '../components/SaveAs.vue'
 import SpeechControls from '../components/SpeechControls.vue'
 import SpokenText from '../components/SpokenText.vue'
@@ -116,7 +117,11 @@ const lastAssistant = computed(() => {
 })
 
 async function loadConversations() {
-  conversations.value = await api<Conversation[]>('/api/conversations?kind=chat')
+  try {
+    conversations.value = await api<Conversation[]>('/api/conversations?kind=chat')
+  } catch (e) {
+    if (!error.value) error.value = e instanceof Error ? e.message : 'Could not load your chats'
+  }
 }
 
 async function loadMessages(id: number | null) {
@@ -131,8 +136,10 @@ async function loadMessages(id: number | null) {
     const c = await api<Conversation & { messages: Message[] }>(`/api/conversations/${id}`)
     messages.value = c.messages
     scrollDown(true)
-  } catch {
-    router.replace('/')
+  } catch (e) {
+    // gone (deleted, or someone else's): a new chat. Any other trouble is said, and the page stays
+    if (e instanceof ApiError && e.status === 404) router.replace('/')
+    else error.value = e instanceof Error ? e.message : 'Could not open this chat'
   }
 }
 
@@ -367,7 +374,12 @@ async function saveEdit(m: ChatMessage) {
 }
 
 async function copyAnswer(m: ChatMessage, i: number) {
-  await navigator.clipboard.writeText(m.content)
+  try {
+    await navigator.clipboard.writeText(m.content)
+  } catch {
+    error.value = 'Your browser did not allow copying. Select the text and copy it instead.'
+    return
+  }
   copied.value = i
   setTimeout(() => (copied.value = null), 1500)
 }
@@ -376,7 +388,7 @@ function onThreadClick(e: MouseEvent) {
   const btn = (e.target as HTMLElement).closest('.copy-code') as HTMLButtonElement | null
   if (!btn) return
   const code = btn.parentElement?.querySelector('code')?.textContent ?? ''
-  navigator.clipboard.writeText(code)
+  navigator.clipboard.writeText(code).catch(() => (btn.textContent = 'Not allowed'))
   btn.textContent = 'Copied'
   setTimeout(() => (btn.textContent = 'Copy'), 1500)
 }
@@ -414,13 +426,24 @@ async function saveRename(c: Conversation) {
   const t = renameText.value.trim()
   renaming.value = null
   if (!t || t === c.title) return
+  const old = c.title
   c.title = t
-  await api(`/api/conversations/${c.id}`, { method: 'PATCH', body: JSON.stringify({ title: t }) })
+  try {
+    await api(`/api/conversations/${c.id}`, { method: 'PATCH', body: JSON.stringify({ title: t }) })
+  } catch (e) {
+    c.title = old
+    error.value = e instanceof Error ? e.message : 'Could not rename the chat'
+  }
 }
 
 async function remove(c: Conversation) {
-  if (!confirm(`Delete "${c.title}"?`)) return
-  await api(`/api/conversations/${c.id}`, { method: 'DELETE' })
+  if (!(await sure(`Delete "${c.title}"?`, 'The whole chat goes. This cannot be undone.'))) return
+  try {
+    await api(`/api/conversations/${c.id}`, { method: 'DELETE' })
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Could not delete the chat'
+    return
+  }
   if (currentId.value === c.id) router.push('/')
   await loadConversations()
 }
@@ -473,7 +496,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="chat-layout" :class="{ 'side-closed': !sideOpen }">
     <div class="side-backdrop" @click="sideOpen = false"></div>
-    <aside class="sidebar" :aria-hidden="!sideOpen" :style="{ '--ai': assistant.info?.color || 'var(--brand)' }">
+    <aside class="sidebar" :inert="!sideOpen" :style="{ '--ai': assistant.info?.color || 'var(--brand)' }">
       <div class="side-top">
         <span class="side-brand">
           <span class="side-mark" :style="{ background: assistant.info?.color }" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8L12 2zm6 11l.9 2.6 2.6.9-2.6.9L18 20l-.9-2.6-2.6-.9 2.6-.9L18 13zM6 15l.7 1.8 1.8.7-1.8.7L6 20l-.7-1.8-1.8-.7 1.8-.7L6 15z" /></svg></span>
@@ -520,6 +543,7 @@ onBeforeUnmount(() => {
                 v-if="renaming === c.id"
                 v-model="renameText"
                 class="rename-input"
+                aria-label="New name of this chat"
                 maxlength="200"
                 @keydown.enter.prevent="saveRename(c)"
                 @keydown.esc="renaming = null"
@@ -527,10 +551,10 @@ onBeforeUnmount(() => {
               />
               <RouterLink v-else :to="`/c/${c.id}`" :title="c.title" @dblclick.prevent="startRename(c)"><svg class="conv-ico" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H10l-4 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg><span class="conv-title">{{ c.title }}</span></RouterLink>
               <span class="conv-actions">
-                <button class="mini" title="Rename" @click="startRename(c)">
+                <button class="mini" title="Rename" :aria-label="`Rename ${c.title}`" @click="startRename(c)">
                   <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
                 </button>
-                <button class="mini" title="Delete" @click="remove(c)">
+                <button class="mini" title="Delete" :aria-label="`Delete ${c.title}`" @click="remove(c)">
                   <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 </button>
               </span>
@@ -576,7 +600,7 @@ onBeforeUnmount(() => {
           <div v-for="(m, i) in messages" :key="i" class="msg" :class="m.sender">
             <template v-if="m.sender === 'user'">
               <div v-if="editing === m.id" class="edit-box">
-                <textarea v-model="editText" rows="3" maxlength="8000" @keydown.enter.exact.prevent="saveEdit(m)" @keydown.esc="editing = null"></textarea>
+                <textarea v-model="editText" rows="3" aria-label="Change your question" maxlength="8000" @keydown.enter.exact.prevent="saveEdit(m)" @keydown.esc="editing = null"></textarea>
                 <div class="row">
                   <button class="secondary" @click="editing = null">Cancel</button>
                   <button class="primary" :disabled="!editText.trim()" @click="saveEdit(m)">Send</button>
@@ -587,7 +611,7 @@ onBeforeUnmount(() => {
                   <span v-for="f in m.files" :key="f" class="file-chip">{{ f }}</span>
                 </div>
                 <div class="bubble">{{ m.content }}</div>
-                <button v-if="!sending && m.id > 0" class="mini edit-btn" title="Edit question" @click="startEdit(m)">
+                <button v-if="!sending && m.id > 0" class="mini edit-btn" title="Edit question" aria-label="Edit question" @click="startEdit(m)">
                   <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
                 </button>
               </div>
@@ -598,7 +622,7 @@ onBeforeUnmount(() => {
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8L12 2zm6 11l.9 2.6 2.6.9-2.6.9L18 20l-.9-2.6-2.6-.9 2.6-.9L18 13zM6 15l.7 1.8 1.8.7-1.8.7L6 20l-.7-1.8-1.8-.7 1.8-.7L6 15z" /></svg>
               </div>
               <div class="answer">
-                <div v-if="!m.content" class="typing-row">
+                <div v-if="!m.content" class="typing-row" role="status">
                   <span class="thinking">Thinking</span>
                   <div class="typing"><span></span><span></span><span></span></div>
                   <span v-if="working && i === messages.length - 1" class="working">{{ working }}</span>
@@ -608,11 +632,11 @@ onBeforeUnmount(() => {
                 <div v-else class="md" :class="{ streaming: (sending && i === messages.length - 1) || i === typingIdx }" v-html="formatAnswer(shownText(m, i))"></div>
 
                 <div v-if="m.id > 0" class="msg-actions">
-                  <button class="act" :title="copied === i ? 'Copied' : 'Copy'" @click="copyAnswer(m, i)">
+                  <button class="act" :title="copied === i ? 'Copied' : 'Copy'" :aria-label="copied === i ? 'Copied' : 'Copy the answer'" @click="copyAnswer(m, i)">
                     <svg v-if="copied !== i" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
                     <svg v-else viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M5 12l5 5L20 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
                   </button>
-                  <button v-if="i === lastAssistant && !sending" class="act" title="Regenerate" @click="regenerate">
+                  <button v-if="i === lastAssistant && !sending" class="act" title="Write it again" aria-label="Write the answer again" @click="regenerate">
                     <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
                   </button>
                   <SpeechControls :player="player" :owner="`m-${i}`" :text="m.content" compact />
@@ -625,12 +649,12 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <button v-if="!atBottom && messages.length" class="to-bottom" title="Scroll to the latest" @click="scrollDown(true)">
+      <button v-if="!atBottom && messages.length" class="to-bottom" title="Scroll to the latest" aria-label="Scroll to the latest" @click="scrollDown(true)">
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
 
       <div class="composer-wrap">
-        <p v-if="error" class="error composer-error">{{ error }}</p>
+        <p v-if="error" class="error composer-error" role="alert">{{ error }}</p>
         <div v-if="live.state.owner.startsWith('c-')" class="live-bar composer-live">
           <button v-if="live.state.paused" class="sc-play" @click="live.resume()">&#9654; Continue</button>
           <button v-else class="sc-play" @click="live.pause()">&#10074;&#10074; Pause</button>
@@ -645,10 +669,10 @@ onBeforeUnmount(() => {
           <div v-if="attached.length" class="attach-row">
             <span v-for="a in attached" :key="a.name" class="file-chip" :class="{ bad: a.error }" :title="a.error">
               {{ a.uploading ? 'Reading ' : '' }}{{ a.name }}{{ a.error ? ` (${a.error})` : '' }}
-              <button type="button" class="chip-x" title="Remove" @click="removeAttached(a)">&times;</button>
+              <button type="button" class="chip-x" title="Remove" :aria-label="`Remove ${a.name}`" @click="removeAttached(a)">&times;</button>
             </span>
           </div>
-          <button type="button" class="tool c-plus" title="Attach a PDF, Word or text file" :disabled="attached.length >= 3" @click="fileInput?.click()">
+          <button type="button" class="tool c-plus" title="Attach a PDF, Word or text file" aria-label="Attach a PDF, Word or text file" :disabled="attached.length >= 3" @click="fileInput?.click()">
             <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           </button>
           <input ref="fileInput" type="file" accept=".pdf,.docx,.txt,.md,.csv" multiple hidden @change="pickFiles" />
@@ -656,6 +680,7 @@ onBeforeUnmount(() => {
             ref="input"
             v-model="draft"
             class="c-input"
+            aria-label="Your question"
             rows="1"
             maxlength="8000"
             :placeholder="`Ask ${assistant.info?.name || 'Tusome AI'}`"
@@ -664,15 +689,15 @@ onBeforeUnmount(() => {
           ></textarea>
           <div class="c-right">
             <ModelPicker />
-            <button type="button" class="tool c-voice" :class="{ on: speakLive }" :aria-pressed="speakLive"
+            <button type="button" class="tool c-voice" aria-label="Speak answers as they are written" :class="{ on: speakLive }" :aria-pressed="speakLive"
                     :title="speakLive ? 'Speaking answers as they are written (click to stop)' : 'Speak answers as they are written'"
                     @click="speakLive = !speakLive">
               <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" fill="currentColor"/><path d="M15.5 9a4 4 0 010 6M18 6.5a7.5 7.5 0 010 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
             </button>
-            <button v-if="sending" type="button" class="send-btn stop" title="Stop" @click="stop">
+            <button v-if="sending" type="button" class="send-btn stop" title="Stop" aria-label="Stop writing" @click="stop">
               <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
             </button>
-            <button v-else class="send-btn" title="Send" :disabled="!draft.trim() || attached.some((a) => a.uploading)">
+            <button v-else class="send-btn" title="Send" aria-label="Send" :disabled="!draft.trim() || attached.some((a) => a.uploading)">
               <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
           </div>

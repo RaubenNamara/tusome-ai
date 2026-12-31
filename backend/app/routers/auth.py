@@ -19,13 +19,14 @@ _DUMMY_HASH = hash_password("tusome-ai-dummy-password")
 @router.post("/login", response_model=TokenOut)
 def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     username = body.username.strip()
-    if login_limiter.blocked(username):
+    address = request.client.host if request.client else None
+    if login_limiter.blocked(username, address):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many failed attempts. Try again in 15 minutes.")
 
     user = db.scalar(select(User).where(func.lower(User.username) == username.lower()))
     ok = verify_password(body.password, user.password_hash if user else _DUMMY_HASH)
     if not user or not ok or not user.is_active:
-        login_limiter.fail(username)
+        login_limiter.fail(username, address)
         audit(db, "login_failed", user, request, username=username)
         db.commit()
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong username or password")

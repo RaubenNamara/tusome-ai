@@ -11,6 +11,8 @@ export interface User {
   created_at: string
   /** the AI Dashboard: the Tusome team only (from eSpace's developer portal), not a school's admins */
   can_dashboard?: boolean
+  /** signs in through Tusome, so the name and password are changed there */
+  from_tusome?: boolean
 }
 
 export interface Conversation {
@@ -111,7 +113,34 @@ async function errorMessage(r: Response): Promise<string> {
   } catch {
     /* not JSON */
   }
-  return `Request failed (${r.status})`
+  return problemText(r.status)
+}
+
+/** What went wrong in words a person can act on, when the server gave none of its own. */
+export function problemText(status: number): string {
+  if (status === 0) return 'No connection to Tusome AI. Check your internet, then try again.'
+  if (status === 403) return 'Your account cannot do this.'
+  if (status === 404) return 'This is no longer here.'
+  if (status === 413) return 'The file is too big.'
+  if (status === 429) return 'Too many requests at once. Wait a minute, then try again.'
+  if (status >= 500) return 'Tusome AI is not answering right now. Try again in a minute.'
+  return 'That did not work. Please try again.'
+}
+
+/** fetch(), with "Failed to fetch" said in plain words. A stopped request stays a stopped request. */
+async function reach(path: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(path, init)
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'AbortError') throw e
+    throw new ApiError(0, problemText(0))
+  }
+}
+
+function signInAgain() {
+  clearSession()
+  // The login page signs the person in again through Tusome, without asking anything.
+  window.location.assign('/login')
 }
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -119,12 +148,8 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   // FormData sets its own multipart Content-Type with the boundary.
   if (typeof init.body === 'string' && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
   if (auth.token) headers.set('Authorization', `Bearer ${auth.token}`)
-  const r = await fetch(path, { ...init, headers })
-  if (r.status === 401 && auth.token) {
-    clearSession()
-    // The login page signs the person in again through Tusome, without asking anything.
-    window.location.assign('/login')
-  }
+  const r = await reach(path, { ...init, headers })
+  if (r.status === 401 && auth.token) signInAgain()
   if (!r.ok) throw new ApiError(r.status, await errorMessage(r))
   if (r.status === 204) return undefined as T
   return (await r.json()) as T
@@ -132,13 +157,21 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export async function loadMe(): Promise<User | null> {
   if (!auth.token) return null
-  try {
-    auth.user = await api<User>('/api/auth/me')
-    return auth.user
-  } catch {
-    clearSession()
-    return null
+  // A dropped connection is not a sign-out: ask again before giving up, and keep the session.
+  for (const wait of [800, 2500, 0]) {
+    try {
+      auth.user = await api<User>('/api/auth/me')
+      return auth.user
+    } catch (e) {
+      const status = e instanceof ApiError ? e.status : 0
+      if (status === 401 || status === 403) {
+        clearSession()
+        return null
+      }
+      if (wait) await new Promise((r) => setTimeout(r, wait))
+    }
   }
+  return null
 }
 
 export type StreamEvent =
@@ -167,12 +200,13 @@ export async function streamPost(
   onEvent: (e: StreamEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const r = await fetch(path, {
+  const r = await reach(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${auth.token}` },
     body: JSON.stringify(body),
     signal,
   })
+  if (r.status === 401) signInAgain()
   if (!r.ok || !r.body) throw new ApiError(r.status, await errorMessage(r))
   const reader = r.body.getReader()
   const decoder = new TextDecoder()

@@ -39,11 +39,11 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', away))
 
 <template>
   <div v-if="models.list.length > 1" ref="root" class="model-picker">
-    <button type="button" class="mp-button" :aria-expanded="open" title="Choose the AI model" @click="toggle" @keydown.esc="open = false">
+    <button type="button" class="mp-button" aria-haspopup="listbox" :aria-expanded="open" title="Choose the AI model" @click="toggle" @keydown.esc="open = false">
       <span class="mp-name"><span v-if="/^Tusome\s/i.test(current?.name ?? '')" class="mp-pre">Tusome </span>{{ (current?.name ?? 'Model').replace(/^Tusome\s+/i, '') }}</span>
       <svg class="mp-chev" :class="{ flip: open }" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
-    <div v-if="open" class="mp-menu" :class="{ down: !up }" role="listbox">
+    <div v-if="open" class="mp-menu" :class="{ down: !up }" role="listbox" aria-label="AI model">
       <button
         v-for="m in models.list"
         :key="m.key"
@@ -92,8 +92,8 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', away))
 .mp-item.on { background: var(--hover); }
 .mp-item.off .mp-name, .mp-item.off .mp-desc { color: var(--muted); }
 .mp-icon { width: 24px; height: 24px; flex: none; border-radius: 50%; display: grid; place-items: center; color: #fff; background: var(--brand); }
-.mp-icon[data-key='swift'] { background: #d97706; }
-.mp-icon[data-key='scholar'] { background: #4f46e5; }
+.mp-icon[data-key='swift'] { background: #d9a520; }
+.mp-icon[data-key='scholar'] { background: #6d8fe0; }
 .mp-text { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
 .mp-name { font-size: 13.5px; font-weight: 550; display: flex; align-items: center; gap: 6px; }
 .mp-tag { font-size: 10px; font-weight: 600; color: var(--muted); border: 1px solid var(--line-strong); border-radius: 999px; padding: 0 6px; }

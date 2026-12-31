@@ -12,10 +12,11 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..models import AuditLog, Conversation, Document, Feedback, GeneratedFile, Role, User
+from ..security import same_school
 
 
 @dataclass(frozen=True)
@@ -101,13 +102,18 @@ def _since(days: int) -> datetime:
     return datetime.now(timezone.utc) - timedelta(days=days)
 
 
+# A school's admin sees their own school only; the Tusome team sees every school (same_school).
+
 def _platform_stats(db: Session, user: User) -> str:
-    by_role = dict(db.execute(select(User.role, func.count()).where(User.is_active.is_(True)).group_by(User.role)).all())
-    inactive = db.scalar(select(func.count()).select_from(User).where(User.is_active.is_(False))) or 0
-    chats_week = db.scalar(select(func.count()).select_from(Conversation).where(Conversation.created_at >= _since(7))) or 0
-    files = db.scalar(select(func.count()).select_from(GeneratedFile)) or 0
-    notes = db.scalar(select(func.count()).select_from(Document)) or 0
-    published = db.scalar(select(func.count()).select_from(Document).where(Document.published.is_(True))) or 0
+    mine = same_school(user)
+    by_role = dict(db.execute(select(User.role, func.count()).where(User.is_active.is_(True), mine).group_by(User.role)).all())
+    inactive = db.scalar(select(func.count()).select_from(User).where(User.is_active.is_(False), mine)) or 0
+    chats_week = db.scalar(select(func.count()).select_from(Conversation).join(User, User.id == Conversation.user_id).where(
+        mine, Conversation.created_at >= _since(7))) or 0
+    files = db.scalar(select(func.count()).select_from(GeneratedFile).join(User, User.id == GeneratedFile.user_id).where(mine)) or 0
+    notes = db.scalar(select(func.count()).select_from(Document).join(User, User.id == Document.owner_id).where(mine)) or 0
+    published = db.scalar(select(func.count()).select_from(Document).join(User, User.id == Document.owner_id).where(
+        mine, Document.published.is_(True))) or 0
     total = sum(by_role.values())
     return (
         "Tusome AI accounts:\n\n| Role | Active accounts |\n|---|---|\n"
@@ -120,7 +126,7 @@ def _platform_stats(db: Session, user: User) -> str:
 
 
 def _users_list(db: Session, user: User) -> str:
-    rows = db.execute(select(User.full_name, User.role, User.is_active).order_by(User.role, User.full_name).limit(60)).all()
+    rows = db.execute(select(User.full_name, User.role, User.is_active).where(same_school(user)).order_by(User.role, User.full_name).limit(60)).all()
     return "Tusome AI user accounts (name, role, status):\n" + "\n".join(
         f"- {n} ({r}{'' if a else ', deactivated'})" for n, r, a in rows
     )
@@ -129,7 +135,8 @@ def _users_list(db: Session, user: User) -> str:
 def _audit(db: Session, user: User) -> str:
     week = _since(7)
     counts = dict(db.execute(
-        select(AuditLog.action, func.count()).where(AuditLog.created_at >= week).group_by(AuditLog.action)
+        select(AuditLog.action, func.count()).where(AuditLog.created_at >= week, *([] if user.can_dashboard else [
+            AuditLog.user_id.in_(select(User.id).where(same_school(user)))])).group_by(AuditLog.action)
     ).all())
     return (
         "Security and activity log, last 7 days: "
@@ -140,8 +147,10 @@ def _audit(db: Session, user: User) -> str:
 
 
 def _review_queue(db: Session, user: User) -> str:
-    counts = dict(db.execute(select(Feedback.status, func.count()).group_by(Feedback.status)).all())
-    bad = db.scalar(select(func.count()).select_from(Feedback).where(Feedback.status == "new", Feedback.rating < 0)) or 0
+    counts = dict(db.execute(select(Feedback.status, func.count()).join(User, User.id == Feedback.user_id)
+                       .where(same_school(user)).group_by(Feedback.status)).all())
+    bad = db.scalar(select(func.count()).select_from(Feedback).join(User, User.id == Feedback.user_id).where(
+        same_school(user), Feedback.status == "new", Feedback.rating < 0)) or 0
     return (
         f"Answer-review queue: {counts.get('new', 0)} waiting for review ({bad} marked not helpful), "
         f"{counts.get('approved', 0)} approved for training, {counts.get('rejected', 0)} rejected."
@@ -151,7 +160,8 @@ def _review_queue(db: Session, user: User) -> str:
 def _my_notes(db: Session, user: User) -> str:
     rows = db.execute(
         select(Document.title, Document.subject, Document.class_level, Document.published, Document.owner_id)
-        .where(or_(Document.owner_id == user.id, Document.published.is_(True)))
+        .join(User, User.id == Document.owner_id)
+        .where(or_(Document.owner_id == user.id, and_(Document.published.is_(True), same_school(user))))
         .order_by(Document.created_at.desc()).limit(40)
     ).all()
     if not rows:

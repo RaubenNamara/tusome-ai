@@ -56,7 +56,7 @@ async function submit() {
       <p class="muted">Tusome AI test accounts</p>
       <label>Username<input v-model="username" autocomplete="username" required autofocus /></label>
       <label>Password<input v-model="password" type="password" autocomplete="current-password" required /></label>
-      <p v-if="error" class="error">{{ error }}</p>
+      <p v-if="error" class="error" role="alert">{{ error }}</p>
       <button class="primary" :disabled="busy">{{ busy ? 'Signing in...' : 'Sign in' }}</button>
       <template v-if="tusomeUrl">
         <div class="or-line"><span>or</span></div>

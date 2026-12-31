@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, auth, ROLE_LABEL, type Role } from '../lib/api'
+import { askText, sure } from '../lib/ask'
 
 type Tab = 'overview' | 'training' | 'library' | 'answers' | 'say' | 'try' | 'models'
 
@@ -179,7 +180,7 @@ async function loadTraining() {
 const startedRun = ref<number | null>(null)
 
 async function train(full = false) {
-  if (full && !confirm('Train every piece of every file again? This takes longer.')) return
+  if (full && !(await sure('Train every piece of every file again?', 'This takes longer.', 'Train again', false))) return
   starting.value = true
   try {
     training.value = await api<Training>('/api/admin/training', { method: 'POST', body: JSON.stringify({ full }) })
@@ -267,12 +268,12 @@ async function ftPost(path: string, body: object = {}, done?: string) {
     ftBusy.value = false
   }
 }
-function ftPrepare() {
-  if ((ft.value?.examples ?? 0) && !confirm('Make the examples again? Examples you added by hand are kept; the others are written again.')) return
+async function ftPrepare() {
+  if ((ft.value?.examples ?? 0) && !(await sure('Make the examples again?', 'Examples you added by hand are kept; the others are written again.', 'Make them again', false))) return
   ftPost('/api/admin/finetune/prepare', { library: ftLibrary.value }, 'Writing examples. This takes about 10 seconds for each library piece.')
 }
-function ftTrain() {
-  if (!confirm(`Train ${ftModel.value?.name} on ${ft.value?.examples} examples? It runs in the background (about ${ftEstimate.value}). When it ends, ${ftModel.value?.name} answers everyone with the trained version; you can go back to the original at any time.`)) return
+async function ftTrain() {
+  if (!(await sure(`Train ${ftModel.value?.name} on ${ft.value?.examples} examples?`, `It runs in the background (about ${ftEstimate.value}). When it ends, ${ftModel.value?.name} answers everyone with the trained version; you can go back to the original at any time.`, 'Start training', false))) return
   ftPost('/api/admin/finetune/train', { epochs: ftEpochs.value, base: ftBase.value }, 'Training started')
 }
 const ftEstimate = computed(() => {
@@ -376,7 +377,7 @@ async function patchFile(f: LibFile, change: Partial<LibFile>) {
 }
 
 async function renameFile(f: LibFile) {
-  const t = prompt('Name of this file in the library', f.title)?.trim()
+  const t = (await askText('Name of this file in the library', f.title))?.trim()
   if (t && t !== f.title) await patchFile(f, { title: t })
 }
 
@@ -385,7 +386,7 @@ const failedRuns = computed(() => (training.value?.runs ?? []).filter((r) => r.s
 async function clearRun(id?: number, which: 'all' | 'failed' = 'all') {
   const ask = id ? 'Clear this run from the list?'
     : which === 'failed' ? 'Clear every run that stopped?' : 'Clear the whole list of training runs?'
-  if (!confirm(`${ask} Only the record goes. What Tusome AI has learned stays.`)) return
+  if (!(await sure(ask, 'Only the record goes. What Tusome AI has learned stays.', 'Clear'))) return
   try {
     training.value = await api<Training>(id ? `/api/admin/training/runs/${id}` : `/api/admin/training/runs?which=${which}`,
       { method: 'DELETE' })
@@ -396,7 +397,7 @@ async function clearRun(id?: number, which: 'all' | 'failed' = 'all') {
 }
 
 async function removeFile(f: LibFile) {
-  if (!confirm(`Remove "${f.title}" from the library? The assistants will stop using it.`)) return
+  if (!(await sure(`Remove "${f.title}" from the library?`, 'The assistants will stop using it.', 'Remove'))) return
   try {
     await api(`/api/admin/library/${f.id}`, { method: 'DELETE' })
     files.value = files.value.filter((x) => x.id !== f.id)
@@ -494,7 +495,7 @@ function startEditAnswer(a: Taught) {
 }
 
 async function removeAnswer(a: Taught) {
-  if (!confirm(`Delete the answer to "${a.question}"?`)) return
+  if (!(await sure(`Delete the answer to "${a.question}"?`))) return
   try {
     await api(`/api/admin/answers/${a.id}`, { method: 'DELETE' })
     taught.value = taught.value.filter((x) => x.id !== a.id)
@@ -611,7 +612,7 @@ function startEditSay(x: Say) {
   editSay.value = { written: x.written, spoken: x.spoken, match_case: x.match_case }
 }
 async function removeSay(x: Say) {
-  if (!confirm(`Remove "${x.written}" from the list? The voice will read it as written again.`)) return
+  if (!(await sure(`Remove "${x.written}" from the list?`, 'The voice will read it as written again.', 'Remove'))) return
   try {
     await api(`/api/admin/pronunciations/${x.id}`, { method: 'DELETE' })
     says.value = says.value.filter((y) => y.id !== x.id)
@@ -872,8 +873,8 @@ onBeforeUnmount(() => {
                 "scheem of work"), so the models learn to read questions typed in a hurry.</p>
               <p class="ft-safe small">
                 <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
-                Only material for <b>everyone</b> is trained in. Staff-only files and answers (marking guides, answer keys) are never put
-                into a model, because anything in a model can come out for anyone; they reach only the people allowed, by search.
+                <span>Only material for <b>everyone</b> is trained in. Staff-only files and answers (marking guides, answer keys) are never put
+                into a model, because anything in a model can come out for anyone; they reach only the people allowed, by search.</span>
               </p>
             </div>
           </div>
@@ -959,12 +960,12 @@ onBeforeUnmount(() => {
           <Transition name="expand">
             <div v-if="ftShow" class="ft-examples">
               <div class="toolbar">
-                <input v-model="ftSearch" type="search" placeholder="Search examples" @input="loadFtExamples" />
+                <input v-model="ftSearch" type="search" placeholder="Search examples" aria-label="Search examples" @input="loadFtExamples" />
                 <span class="muted small">{{ ftTotal }} examples</span>
               </div>
               <form class="ft-add" @submit.prevent="ftAdd">
-                <input v-model="ftNew.question" required minlength="3" placeholder="Add a question" />
-                <input v-model="ftNew.answer" required placeholder="and its correct answer" />
+                <input v-model="ftNew.question" required minlength="3" placeholder="Add a question" aria-label="Question" />
+                <input v-model="ftNew.answer" required placeholder="and its correct answer" aria-label="Its correct answer" />
                 <button class="secondary">Add</button>
               </form>
               <ul>
@@ -1085,7 +1086,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="toolbar">
-          <input v-model="libSearch" type="search" placeholder="Search the library" />
+          <input v-model="libSearch" type="search" placeholder="Search the library" aria-label="Search the library" />
           <span class="muted small">{{ files.length }} {{ files.length === 1 ? 'file' : 'files' }}</span>
         </div>
         <div v-if="!filesLoaded" class="files"><div v-for="i in 3" :key="i" class="file skel-row"></div></div>
@@ -1157,7 +1158,7 @@ onBeforeUnmount(() => {
           </div>
         </form>
         <div class="toolbar">
-          <input v-model="answerSearch" type="search" placeholder="Search answers" />
+          <input v-model="answerSearch" type="search" placeholder="Search answers" aria-label="Search answers" />
           <span class="muted small">{{ taught.length }} {{ taught.length === 1 ? 'answer' : 'answers' }}</span>
         </div>
         <p v-if="answersLoaded && !taught.length" class="empty-note">No taught answers yet.</p>
@@ -1203,7 +1204,7 @@ onBeforeUnmount(() => {
             Only the sound changes; the text on screen stays as written. Works at once in every read-aloud, no training needed.
           </p>
           <div class="say-row">
-            <input v-model="listenText" maxlength="500" placeholder="Type a sentence to hear it" @keydown.enter.prevent="listen(listenText)" />
+            <input v-model="listenText" maxlength="500" placeholder="Type a sentence to hear it" aria-label="Sentence to hear" @keydown.enter.prevent="listen(listenText)" />
             <select v-model="listenVoice" title="Voice">
               <option value="female_uk">Female (UK)</option>
               <option value="male_uk">Male (UK)</option>
@@ -1235,7 +1236,7 @@ onBeforeUnmount(() => {
         <div v-if="localNames" class="card names">
           <div class="names-head">
             <h2 class="card-title">Local names <span class="tag">{{ localNames.on ? 'Read the local way' : 'Off' }}</span></h2>
-            <input v-model="nameSearch" type="search" placeholder="Find a name" />
+            <input v-model="nameSearch" type="search" placeholder="Find a name" aria-label="Find a name" />
           </div>
           <p class="muted small">
             The voices are English, so Ugandan names are respelled for them by sound: every vowel pure (a "ah", e "eh", i "ee",
@@ -1256,7 +1257,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="toolbar">
-          <input v-model="saySearch" type="search" placeholder="Search the list" />
+          <input v-model="saySearch" type="search" placeholder="Search the list" aria-label="Search the list" />
           <span class="muted small">{{ says.length }} {{ says.length === 1 ? 'word' : 'words' }}</span>
         </div>
         <div v-if="!saysLoaded" class="files"><div v-for="i in 3" :key="i" class="file skel-row"></div></div>
@@ -1294,7 +1295,7 @@ onBeforeUnmount(() => {
         <form class="card try" @submit.prevent="runTry">
           <p class="muted small">See what Tusome AI would read before answering a question: your taught answer, or the library text it is given, and how it was found.</p>
           <div class="try-row">
-            <input v-model="tryQ" placeholder="Type a question as a student or teacher would ask it" maxlength="1000" />
+            <input v-model="tryQ" placeholder="Type a question as a student or teacher would ask it" aria-label="Question to try" maxlength="1000" />
             <select v-model="tryRole" title="Who asks it">
               <option v-for="r in (['student', 'teacher', 'hod', 'admin'] as Role[])" :key="r" :value="r">Asked by: {{ ROLE_LABEL[r] }}</option>
             </select>
@@ -1375,14 +1376,14 @@ onBeforeUnmount(() => {
 .head-id { display: flex; align-items: center; gap: 14px; }
 .head-id h1 { margin: 0; }
 .head-id p { margin: 3px 0 0; }
-.head-badge { width: 46px; height: 46px; border-radius: 14px; background: var(--brand); color: #fff; display: grid; place-items: center; box-shadow: 0 8px 20px var(--brand-shadow, rgba(13, 122, 95, 0.3)); animation: float 4s ease-in-out infinite; }
+.head-badge { width: 46px; height: 46px; border-radius: 14px; background: var(--brand); color: #fff; display: grid; place-items: center; box-shadow: 0 8px 20px var(--brand-shadow, rgba(23, 42, 89, 0.3)); animation: float 4s ease-in-out infinite; }
 .head-actions { display: flex; align-items: center; gap: 10px; }
 .train-btn {
   position: relative; display: inline-flex; align-items: center; gap: 8px; height: 42px; padding: 0 18px; border-radius: 12px;
   background: var(--brand); color: #fff; font-weight: 650; font-size: 14.5px; border: 0;
-  box-shadow: 0 6px 16px var(--brand-shadow, rgba(13, 122, 95, 0.28)); transition: transform 0.18s, box-shadow 0.18s, background 0.18s;
+  box-shadow: 0 6px 16px var(--brand-shadow, rgba(23, 42, 89, 0.28)); transition: transform 0.18s, box-shadow 0.18s, background 0.18s;
 }
-.train-btn:hover:not(:disabled) { background: var(--brand-hover); transform: translateY(-2px); box-shadow: 0 10px 22px var(--brand-shadow, rgba(13, 122, 95, 0.35)); }
+.train-btn:hover:not(:disabled) { background: var(--brand-hover); transform: translateY(-2px); box-shadow: 0 10px 22px var(--brand-shadow, rgba(23, 42, 89, 0.35)); }
 .train-btn:active:not(:disabled) { transform: scale(0.96); }
 .train-btn:disabled { opacity: 0.6; }
 .train-btn.waiting:not(:disabled)::after { content: ''; position: absolute; inset: -4px; border-radius: 15px; border: 2px solid var(--brand); animation: ring-out 1.8s ease-out infinite; }
@@ -1521,7 +1522,7 @@ button.big:hover:not(:disabled) { transform: translateY(-2px); }
 .ft { margin-top: 18px; animation: rise 0.5s 0.1s both; }
 .ft-head { display: flex; gap: 14px; align-items: flex-start; }
 .ft-head p { margin: 4px 0 0; }
-.ft-badge { width: 40px; height: 40px; flex: none; border-radius: 12px; display: grid; place-items: center; background: rgba(79, 70, 229, 0.14); color: #6366f1; }
+.ft-badge { width: 40px; height: 40px; flex: none; border-radius: 12px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); }
 .ft-steps { list-style: none; padding: 0; margin: 16px 0 0; display: flex; flex-direction: column; gap: 4px; }
 .ft-steps > li { display: flex; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); }
 .ft-n { width: 28px; height: 28px; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 13px; background: var(--track); color: var(--muted); transition: background 0.3s, color 0.3s; }
@@ -1618,15 +1619,15 @@ button.link.danger { color: var(--danger); }
 .found { animation: rise 0.4s calc(var(--i, 0) * 80ms) both; }
 .found-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .how { font-size: 11.5px; font-weight: 650; padding: 2px 9px; border-radius: 999px; background: var(--track); color: var(--ink-2); }
-.how[data-how='meaning'] { background: rgba(79, 70, 229, 0.14); color: #6366f1; }
+.how[data-how='meaning'] { background: var(--brand-soft); color: var(--brand); }
 .how[data-how='both'] { background: var(--brand-soft); color: var(--brand); }
 .model-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 .model-head .card-title { margin: 0; }
 .model-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px 16px; margin-bottom: 12px; }
 .mp-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--brand); flex: none; }
 .mp-dot.big { width: 12px; height: 12px; }
-.mp-dot[data-key='swift'] { background: #d97706; }
-.mp-dot[data-key='scholar'] { background: #4f46e5; }
+.mp-dot[data-key='swift'] { background: #d9a520; }
+.mp-dot[data-key='scholar'] { background: #6d8fe0; }
 
 /* pronunciation */
 .say-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
@@ -1661,6 +1662,24 @@ button.link.danger { color: var(--danger); }
 .nm { font-weight: 650; font-size: 14px; }
 .nm-said { grid-column: 1; font-size: 12.5px; color: var(--brand); }
 .nm-actions { grid-column: 2; grid-row: 1 / span 2; display: flex; align-items: center; }
+
+/* clay, as on Tusome's own cards: the figures and every row you act on are soft raised pieces */
+.stat, .file, .say-item, .ft-model, .ft-examples li, .name-grid li {
+  background: var(--clay); border-color: var(--glass-line); box-shadow: var(--clay-shadow);
+}
+.head-badge { background: var(--clay-brand); box-shadow: var(--clay-brand-shadow); flex: none; }
+.stat { border-radius: 22px; }
+@media (max-width: 760px) {
+  .stats { grid-template-columns: 1fr 1fr; gap: 10px; }
+}
+.file, .say-item { border-radius: 18px; }
+.files, .answers, .says { gap: 10px; padding-bottom: 6px; }
+.file:hover, .say-item:hover, .stat:hover { border-color: var(--glass-line); box-shadow: var(--clay-shadow-hover); }
+.file-text { border-radius: 0 0 18px 18px; }
+.ft-model { border-radius: 16px; }
+.ft-model.on { background: var(--clay); box-shadow: var(--clay-shadow-press), 0 0 0 2px var(--brand); }
+.name-grid, .ft-examples ul { padding: 4px; }
+.name-grid li:hover { background: var(--clay); border-color: var(--brand); }
 
 /* motion */
 .swap-enter-active, .swap-leave-active { transition: opacity 0.22s, transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }

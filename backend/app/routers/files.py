@@ -8,19 +8,20 @@ labels in charts stay exact."""
 import json
 import re
 import uuid
+from datetime import timedelta
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..ai import ncdc, spelling
-from ..config import BACKEND_DIR
+from ..ai import fair, ncdc, spelling
+from ..config import BACKEND_DIR, get_settings
 from ..db import get_db, new_session
 from ..llm import ChatMessage, LLMUnavailable, get_llm
-from ..models import Conversation, GeneratedFile, Message, Role, User
+from ..models import Conversation, GeneratedFile, Message, Role, User, utcnow
 from ..prompts import system_prompt
 from ..render import WRITERS, parse, title_of
 from ..render import chart as charts
@@ -191,7 +192,7 @@ def templates(user: User = Depends(current_user)):
 
 
 @router.post("/api/create")
-async def create(body: CreateIn, user: User = Depends(current_user)):
+async def create(body: CreateIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     tpl = TEMPLATES.get(body.template)
     if tpl is None or (tpl["staff"] and user.role not in STAFF):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Unknown template")
@@ -209,10 +210,37 @@ async def create(body: CreateIn, user: User = Depends(current_user)):
 
         if not imagegen.available():
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Picture generation is not installed on this server")
+    # One CPU server for the whole school: one piece of writing at a time, and a limit for students
+    # (ai/fair.py). A file is far longer than an answer, so a quarter of the hourly questions.
+    if fair.busy(user.id):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, fair.ONE_AT_A_TIME)
+    if user.role == Role.student.value and get_settings().student_hourly_limit:
+        most = max(3, get_settings().student_hourly_limit // 4)
+        made = db.scalar(select(func.count(GeneratedFile.id)).where(
+            GeneratedFile.user_id == user.id, GeneratedFile.created_at >= utcnow() - timedelta(hours=1)))
+        if (made or 0) >= most:
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                                f"You have made {most} files in the last hour, the most allowed so everyone gets a "
+                                "turn. Please try again a little later.")
+    lane = "plan" if ncdc_kind else "question"
     user_id, request = user.id, (read if ncdc_kind else body.prompt).strip()
     llm = get_llm()
 
     async def events():
+        fair.start(user_id)
+        try:
+            async for ahead in fair.wait(lane):
+                yield _sse({"type": "status", "text": f"Many people are using Tusome AI right now: {ahead} ahead of you..."
+                            if ahead > 1 else "Many people are using Tusome AI right now: you are next..."})
+            try:
+                async for e in work():
+                    yield e
+            finally:
+                fair.release(lane)
+        finally:
+            fair.finish(user_id)
+
+    async def work():
         with new_session() as db:
             me = db.get(User, user_id)
             try:

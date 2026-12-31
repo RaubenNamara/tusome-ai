@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import Conversation, Feedback, Message, Role, User, utcnow
 from ..prompts import system_prompt
-from ..security import audit, current_user, require_roles
+from ..security import audit, current_user, require_roles, same_school, tusome_team
 
 router = APIRouter(tags=["feedback"])
 reviewers = require_roles(Role.admin, Role.hod)
@@ -90,13 +90,14 @@ def remove_feedback(message_id: int, user: User = Depends(current_user), db: Ses
 @router.get("/api/review/feedback", response_model=list[ReviewItem])
 def review_list(
     state: str = Query("new", pattern="^(new|approved|rejected|all)$"),
-    _: User = Depends(reviewers),
+    reviewer: User = Depends(reviewers),
     db: Session = Depends(get_db),
 ):
     q = (
         select(Feedback, Message, User)
         .join(Message, Message.id == Feedback.message_id)
         .join(User, User.id == Feedback.user_id)
+        .where(same_school(reviewer))
         .order_by(Feedback.updated_at.desc())
         .limit(300)
     )
@@ -130,7 +131,8 @@ def review(
     reviewer: User = Depends(reviewers),
     db: Session = Depends(get_db),
 ):
-    fb = db.get(Feedback, feedback_id)
+    fb = db.scalar(select(Feedback).join(User, User.id == Feedback.user_id)
+                   .where(Feedback.id == feedback_id, same_school(reviewer)))
     if fb is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Feedback not found")
     if body.better_answer is not None:
@@ -147,7 +149,7 @@ def review(
 
 
 @router.get("/api/review/training-export")
-def training_export(request: Request, admin: User = Depends(require_roles(Role.admin)), db: Session = Depends(get_db)):
+def training_export(request: Request, admin: User = Depends(tusome_team), db: Session = Depends(get_db)):
     """Approved examples as chat-format JSONL, ready for LoRA fine-tuning."""
     lines = []
     rows = db.execute(

@@ -1,8 +1,8 @@
 """Notes the user reads, and AI explanations of selected text in them.
 
 A note is private to its owner. Teachers, HODs and admins may publish
-their notes so every signed-in user can read them. Phase 2 replaces
-"published to everyone" with subject/class scope from Tusome."""
+their notes so everyone in their own school can read them. Phase 2 replaces
+"published to the school" with subject/class scope from Tusome."""
 
 import random
 import re
@@ -10,12 +10,12 @@ import re
 import fitz  # PyMuPDF
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import Conversation, Document, Message, Role, User
-from ..security import current_user
+from ..security import current_user, same_school, school_of
 from ..ai import model_choice
 from ..ai.assistants import assistant_for
 from .chat import _own_current, reply_stream
@@ -199,8 +199,10 @@ def _out(doc: Document, owner: User, user: User, detail: bool = False):
 
 
 def _readable(db: Session, user: User, doc_id: int) -> Document:
-    doc = db.get(Document, doc_id)
-    if doc is None or not (doc.owner_id == user.id or doc.published):
+    doc = db.scalar(select(Document).join(User, User.id == Document.owner_id).where(
+        Document.id == doc_id,
+        or_(Document.owner_id == user.id, and_(Document.published.is_(True), same_school(user)))))
+    if doc is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Note not found")
     return doc
 
@@ -238,7 +240,7 @@ def list_documents(user: User = Depends(current_user), db: Session = Depends(get
     rows = db.execute(
         select(Document, User)
         .join(User, User.id == Document.owner_id)
-        .where(or_(Document.owner_id == user.id, Document.published.is_(True)))
+        .where(or_(Document.owner_id == user.id, and_(Document.published.is_(True), same_school(user))))
         .order_by(Document.created_at.desc())
     ).all()
     return [_out(d, o, user) for d, o in rows]
@@ -449,7 +451,7 @@ async def _shared_page_explanation(db: Session, user: User, body: "TutorExplainI
     if page is None or not page_cache.same_page(body.selection + "\n" + body.context, page.text):
         return None
     a = assistant_for(user)
-    key = page_cache.cache_key(page_cache.school_of(user), page.page_id, a.key)
+    key = page_cache.cache_key(school_of(user), page.page_id, a.key)
     h = page_cache.content_hash(page.text)
     about = ", ".join(x for x in (page.subject, page.class_level) if x)
     context = (

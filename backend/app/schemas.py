@@ -15,6 +15,7 @@ class UserOut(BaseModel):
     is_active: bool
     created_at: datetime
     can_dashboard: bool = False
+    from_tusome: bool = False
 
 
 class LoginIn(BaseModel):

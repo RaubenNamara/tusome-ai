@@ -32,10 +32,10 @@ function toggle() {
       <button class="sc-btn" title="Stop and show the text" @click="player.stop()">Stop</button>
     </template>
     <template v-if="!compact || active">
-      <select :value="s.voice" title="Voice" @change="player.setVoice(($event.target as HTMLSelectElement).value)">
+      <select :value="s.voice" title="Voice" aria-label="Voice" @change="player.setVoice(($event.target as HTMLSelectElement).value)">
         <option v-for="v in VOICES" :key="v.id" :value="v.id">{{ v.label }}</option>
       </select>
-      <select :value="s.rate" title="Speed" @change="player.setRate(Number(($event.target as HTMLSelectElement).value))">
+      <select :value="s.rate" title="Speed" aria-label="Reading speed" @change="player.setRate(Number(($event.target as HTMLSelectElement).value))">
         <option :value="0.75">0.75x</option>
         <option :value="1">1x</option>
         <option :value="1.25">1.25x</option>

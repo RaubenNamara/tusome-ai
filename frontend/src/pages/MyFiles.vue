@@ -2,6 +2,7 @@
 import BackLink from '../components/BackLink.vue'
 import { computed, onMounted, ref } from 'vue'
 import { api } from '../lib/api'
+import { sure } from '../lib/ask'
 import { downloadFile, FORMAT_LABEL, prettySize, type MadeFile } from '../lib/files'
 
 // the letter on each little file, as on the Create page
@@ -82,9 +83,14 @@ function typeLabel(f: MadeFile) {
 }
 
 async function remove(f: MadeFile) {
-  if (!confirm(`Delete "${f.title}"?`)) return
-  await api(`/api/files/${f.id}`, { method: 'DELETE' })
-  await load()
+  if (!(await sure(`Delete "${f.title}"?`, 'The file goes from Tusome AI. A copy you downloaded stays.'))) return
+  error.value = ''
+  try {
+    await api(`/api/files/${f.id}`, { method: 'DELETE' })
+    await load()
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Could not delete the file'
+  }
 }
 
 async function get(f: MadeFile) {
@@ -116,7 +122,7 @@ onMounted(load)
       </RouterLink>
     </header>
 
-    <p v-if="error" class="error">{{ error }}</p>
+    <p v-if="error" class="error" role="alert">{{ error }}</p>
 
     <template v-if="files.length">
       <div class="files-toolbar">
@@ -131,6 +137,7 @@ onMounted(load)
             type="button"
             class="tp-chip files-chip"
             :class="{ on: filter === x.id }"
+            :aria-pressed="filter === x.id"
             @click="filter = x.id"
           >
             {{ x.label }} <span class="files-count">{{ counts[x.id] }}</span>
@@ -169,7 +176,9 @@ onMounted(load)
       </div>
     </template>
 
-    <div v-else-if="loaded" class="card files-empty">
+    <p v-else-if="!loaded" class="muted" role="status">Loading your files…</p>
+    <button v-else-if="error" class="secondary" @click="error = ''; load()">Try again</button>
+    <div v-else class="card files-empty">
       <div class="empty-art" aria-hidden="true">
         <span class="sheet back"></span>
         <span class="sheet mid"></span>

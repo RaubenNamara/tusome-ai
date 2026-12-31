@@ -21,7 +21,7 @@ from ..ai.school_info import is_task, school_context
 from ..ai.command_words import instruction_for
 from ..prompts import system_prompt
 from ..schemas import ConversationDetail, ConversationOut, ConversationRenameIn, MessageIn, RegenerateIn
-from ..security import current_user
+from ..security import current_user, is_home_school, school_of
 
 router = APIRouter(prefix="/api/conversations", tags=["conversations"])
 
@@ -380,7 +380,9 @@ def chat_reply(db: Session, user: User, conv: Conversation, text: str, context: 
         return reply_stream(db, user, conv, text, context=context, reuse=reuse, pieces=_say(maker))
     # Who teaches what, who holds which post: written in code from the school's public staff page,
     # word for word, so no name is dropped, swapped or made up.
-    staff = staff_answers.answer(db, look, previous=earlier)
+    # (another school's people are not given this school's names)
+    ours = is_home_school(user)
+    staff = staff_answers.answer(db, look, previous=earlier) if ours else None
     if staff:
         return reply_stream(db, user, conv, text, context=context, reuse=reuse, pieces=_say(staff))
     # An answer the school taught on the dashboard, asked the same way: given word for word.
@@ -391,7 +393,7 @@ def chat_reply(db: Session, user: User, conv: Conversation, text: str, context: 
     # here, in code, without the model ever receiving it.
     access = gather(db, user, look)
     # Questions about the school itself: facts from its public website, never a guess.
-    school = school_context(db, look, previous=earlier)
+    school = school_context(db, look, previous=earlier) if ours else None
     # "Tell me the teachers for English" is on the school's public staff page, which anyone may read:
     # answer from that rather than refuse. The private records the refusal guards are still not read.
     if access.refusal and not (school and _PUBLIC_STAFF.search(look) and not _PRIVATE_PEOPLE.search(look)):
@@ -419,7 +421,7 @@ def chat_reply(db: Session, user: User, conv: Conversation, text: str, context: 
     # already written, for a day. Only for a chat's first question, with nothing private or attached.
     first = db.scalar(select(func.count(Message.id)).where(Message.conversation_id == conv.id,
                                                            Message.sender == "assistant")) == 0
-    ck = (fair.key(look, llm.model, "student" if user.role == "student" else "staff")
+    ck = (fair.key(look, llm.model, ("student" if user.role == "student" else "staff") + ("" if ours else f":{school_of(user)}"))
           if first and reuse is None and not access.context and not attached and not library else None)
     hit = fair.saved(ck)
     if hit:

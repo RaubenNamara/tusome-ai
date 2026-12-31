@@ -90,13 +90,6 @@ def cache_key(school: str, page_id: int, assistant: str) -> str:
     return f"enote:{school}:{int(page_id)}:{assistant}"
 
 
-def school_of(user: User) -> str:
-    """The Tusome school a signed-in person comes from ("home" for local accounts)."""
-    ext = user.external_id or ""
-    parts = ext.split(":")
-    return parts[1] if len(parts) >= 4 and parts[0] == "tusome" else "home"
-
-
 def generic_system_prompt(role: str) -> str:
     """The assistant's usual instructions, without the person's name: the answer is shared."""
     return system_prompt(User(role=role, full_name=""))

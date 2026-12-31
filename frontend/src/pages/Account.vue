@@ -41,13 +41,14 @@ async function change() {
         <dt>Role</dt><dd>{{ auth.user ? ROLE_LABEL[auth.user.role] : '' }}</dd>
       </dl>
     </div>
-    <form class="card" @submit.prevent="change">
+    <p v-if="auth.user?.from_tusome" class="card muted">You sign in with your Tusome account. To change your password, open Settings in Tusome.</p>
+    <form v-else class="card" @submit.prevent="change">
       <h3>Change password</h3>
       <label>Current password<input v-model="current" type="password" autocomplete="current-password" required /></label>
       <label>New password (at least 8 characters)<input v-model="next" type="password" minlength="8" autocomplete="new-password" required /></label>
       <label>Repeat new password<input v-model="repeat" type="password" minlength="8" autocomplete="new-password" required /></label>
-      <p v-if="error" class="error">{{ error }}</p>
-      <p v-if="msg" class="ok">{{ msg }}</p>
+      <p v-if="error" class="error" role="alert">{{ error }}</p>
+      <p v-if="msg" class="ok" role="status">{{ msg }}</p>
       <button class="primary">Change password</button>
     </form>
   </div>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from 'vue-router'
+import AskDialog from './components/AskDialog.vue'
 import { computed, watch } from 'vue'
 import { auth, clearSession, embedded, ROLE_LABEL } from './lib/api'
 import { assistant, loadAssistant } from './lib/assistant'
@@ -64,5 +65,6 @@ function signOut() {
     <main class="content">
       <RouterView />
     </main>
+    <AskDialog />
   </div>
 </template>

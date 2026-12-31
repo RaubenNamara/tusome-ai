@@ -21,11 +21,18 @@ const state = ref<'new' | 'approved' | 'rejected' | 'all'>('new')
 const items = ref<Item[]>([])
 const edits = ref<Record<number, string>>({})
 const error = ref('')
+const loaded = ref(false)
 const notice = ref('')
 
 async function load() {
-  items.value = await api<Item[]>(`/api/review/feedback?state=${state.value}`)
-  edits.value = Object.fromEntries(items.value.map((i) => [i.id, i.better_answer ?? '']))
+  try {
+    items.value = await api<Item[]>(`/api/review/feedback?state=${state.value}`)
+    edits.value = Object.fromEntries(items.value.map((i) => [i.id, i.better_answer ?? '']))
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : 'Could not load the answers'
+  } finally {
+    loaded.value = true
+  }
 }
 
 async function decide(item: Item, status: Item['status']) {
@@ -35,7 +42,7 @@ async function decide(item: Item, status: Item['status']) {
       method: 'PATCH',
       body: JSON.stringify({ status, better_answer: edits.value[item.id] ?? null }),
     })
-    notice.value = status === 'approved' ? 'Added to the training data.' : status === 'rejected' ? 'Rejected.' : 'Moved back to new.'
+    notice.value = status === 'approved' ? 'Approved. The assistant will learn from it.' : status === 'rejected' ? 'Rejected.' : 'Moved back to new.'
     await load()
   } catch (e) {
     error.value = e instanceof Error ? e.message : 'Could not save'
@@ -62,19 +69,23 @@ onMounted(load)
     <BackLink />
     <div class="page-head">
       <h1>Answer review</h1>
-      <button v-if="auth.user?.role === 'admin'" class="secondary" @click="exportData">Download training data</button>
+      <button v-if="auth.user?.can_dashboard" class="secondary" @click="exportData">Download training data</button>
     </div>
     <p class="muted">
-      Answers users rated. Approve good answers, or correct poor ones and approve the correction. Approved items become the examples used to fine-tune Tusome AI's own model.
+      Answers people in your school marked as helpful or not. Approve a good answer, or write the right one and approve that. Approved answers teach the assistant to do better.
     </p>
     <div class="tabs">
-      <button v-for="s in ['new', 'approved', 'rejected', 'all'] as const" :key="s" :class="{ on: state === s }" @click="state = s">
+      <button v-for="s in ['new', 'approved', 'rejected', 'all'] as const" :key="s" :class="{ on: state === s }" :aria-pressed="state === s" @click="state = s">
         {{ s[0].toUpperCase() + s.slice(1) }}
       </button>
     </div>
-    <p v-if="error" class="error">{{ error }}</p>
-    <p v-if="notice" class="ok">{{ notice }}</p>
-    <p v-if="!items.length" class="muted">Nothing here.</p>
+    <p v-if="error" class="error" role="alert">{{ error }}</p>
+    <p v-if="notice" class="ok" role="status">{{ notice }}</p>
+    <p v-if="!loaded" class="muted" role="status">Loading…</p>
+    <div v-else-if="!items.length && !error" class="card review-none">
+      <p><strong>{{ state === 'new' ? 'Nothing is waiting for review' : 'Nothing here yet' }}</strong></p>
+      <p class="muted small">When someone presses the thumbs up or thumbs down under an answer, it comes here.</p>
+    </div>
 
     <div v-for="it in items" :key="it.id" class="card review-card">
       <div class="review-head">
@@ -83,13 +94,13 @@ onMounted(load)
       </div>
       <p><strong>Question:</strong> {{ it.question }}</p>
       <details v-if="it.context" class="muted small"><summary>Note passage sent with it</summary><pre class="ctx">{{ it.context }}</pre></details>
-      <div class="review-answer"><strong>AI answer:</strong><div v-html="formatAnswer(it.answer)"></div></div>
+      <div class="review-answer"><strong>AI answer:</strong><div class="answer" v-html="formatAnswer(it.answer)"></div></div>
       <p v-if="it.comment"><strong>User said:</strong> {{ it.comment }}</p>
       <label>Corrected answer (used instead of the AI answer when approved)
         <textarea v-model="edits[it.id]" rows="4" maxlength="8000"></textarea>
       </label>
       <div class="row">
-        <button class="primary" @click="decide(it, 'approved')">Approve for training</button>
+        <button class="primary" @click="decide(it, 'approved')">Approve</button>
         <button class="secondary" @click="decide(it, 'rejected')">Reject</button>
         <button v-if="it.status !== 'new'" class="link" @click="decide(it, 'new')">Move back to new</button>
       </div>

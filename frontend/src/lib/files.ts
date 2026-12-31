@@ -22,8 +22,10 @@ export const FORMAT_LABEL: Record<FileFormat, string> = {
 }
 
 async function fetchBlob(url: string): Promise<{ blob: Blob; name: string }> {
-  const r = await fetch(url, { headers: { Authorization: `Bearer ${auth.token}` } })
-  if (!r.ok) throw new Error('Could not get the file')
+  const r = await fetch(url, { headers: { Authorization: `Bearer ${auth.token}` } }).catch(() => {
+    throw new Error('No connection to Tusome AI. Check your internet, then try again.')
+  })
+  if (!r.ok) throw new Error(r.status === 404 ? 'This file is no longer here.' : 'Could not get the file. Try again in a minute.')
   const cd = r.headers.get('Content-Disposition') ?? ''
   const name = decodeURIComponent(cd.match(/filename\*=utf-8''([^;]+)/i)?.[1] ?? cd.match(/filename="?([^";]+)"?/)?.[1] ?? 'file')
   return { blob: await r.blob(), name }
