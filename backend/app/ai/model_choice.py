@@ -87,6 +87,11 @@ def llm_for(choice: AiModel | None):
     return _clients[k]
 
 
+def named(model: str):
+    """A model of the same server that people never choose (tusome-eyes)."""
+    return llm_for(AiModel(key=model, model=model, base_url=None))
+
+
 _STATUS: dict[str, tuple[float, dict]] = {}
 
 

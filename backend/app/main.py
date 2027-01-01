@@ -8,7 +8,7 @@ from .config import get_settings
 from .ai import finetune, model_choice, pronounce, school_site
 from .db import create_tables, new_session
 from .llm import get_llm
-from .routers import admin, auth, chat, dashboard, documents, feedback, files, speech
+from .routers import admin, auth, chat, dashboard, documents, feedback, files, service, speech
 
 
 @asynccontextmanager
@@ -53,6 +53,7 @@ app.include_router(feedback.router)
 app.include_router(speech.router)
 app.include_router(files.router)
 app.include_router(dashboard.router)
+app.include_router(service.router)
 
 
 @app.get("/api/health")

@@ -50,7 +50,7 @@ class FakeLLM:
             self.json_pieces += 1
             yield text[i:i + 7]
 
-    async def complete_json(self, messages, schema, max_tokens=800, timeout=None):
+    async def complete_json(self, messages, schema, max_tokens=800, timeout=None, temperature=0.2):
         self.last_schema = schema
         self.last_prompt = messages
         if self.fail:

@@ -8,4 +8,6 @@ bcrypt==5.1.0
 httpx==0.29.0
 pytest
 rapidocr_onnxruntime>=1.4
+pymupdf>=1.24.3  # opens PDFs
+pillow
 wordninja==2.0.0  # puts back spaces OCR drops in scanned library PDFs (MIT)

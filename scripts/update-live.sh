@@ -29,6 +29,15 @@ if changed backend/requirements.txt; then
   backend/.venv/bin/pip install -q -r backend/requirements.txt
 fi
 
+# The model that reads photos of handwriting (1.5 GB, once)
+for f in Qwen3VL-2B-Instruct-Q4_K_M.gguf mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf; do
+  if [ ! -f "models/$f" ]; then
+    echo "== Getting $f"
+    curl -fL --retry 5 -C - -o "models/$f.part" "https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/main/$f" \
+      && mv "models/$f.part" "models/$f" || echo "!! $f did not arrive: everything else works, photos cannot be read yet. Run this again later."
+  fi
+done
+
 echo "== Building the web pages"
 cd frontend
 if changed frontend/package-lock.json || [ ! -d node_modules ]; then npm ci --no-audit --no-fund; fi
@@ -43,6 +52,10 @@ if changed backend/; then
   else
     echo "!! The API's code changed: restart it (uvicorn app.main:app on port 8090) so the change is used."
   fi
+fi
+
+if changed models/presets.ini; then
+  echo "!! The list of models changed: restart the model server (llama-server on port 8091) so it is used."
 fi
 
 echo "== Live now: $(cat frontend/dist/version.txt)"

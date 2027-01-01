@@ -154,7 +154,7 @@ def prepare(run_id: int, include_library: bool = True) -> None:
     with new_session() as db:
         run = db.get(FinetuneRun, run_id)
         try:
-            db.query(FinetuneExample).filter(FinetuneExample.source != "admin").delete()
+            db.query(FinetuneExample).filter(FinetuneExample.source.not_in(("admin", "tusome"))).delete()
             db.commit()
             made = 0
             # only what everyone may see goes into the weights (staff-only answers stay out)

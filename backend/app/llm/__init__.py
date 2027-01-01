@@ -22,7 +22,7 @@ class LLMUnavailable(Exception):
 @dataclass
 class ChatMessage:
     role: str  # "system" | "user" | "assistant"
-    content: str
+    content: str | list  # a list of parts when there is a picture (ai/eyes.py)
 
 
 class OpenAICompatibleLLM:
@@ -44,16 +44,17 @@ class OpenAICompatibleLLM:
             return {"online": False, "model": None}
 
     async def complete_json(self, messages: list[ChatMessage], schema: dict, max_tokens: int = 800,
-                            timeout: float | None = None) -> dict:
+                            timeout: float | None = None, temperature: float = 0.2) -> dict:
         """One answer forced to match a JSON schema (llama.cpp grammar), so
         the result always parses. Used for structured things like charts."""
         body = {
             "model": self.model,
             "messages": [{"role": m.role, "content": m.content} for m in messages],
-            "temperature": 0.2,
+            "temperature": temperature,
             "max_tokens": max_tokens,
             "response_format": {"type": "json_schema", "json_schema": {"name": "result", "schema": schema}},
             **NO_THINKING,
+            **STRAIGHT_TO_JSON,
         }
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(timeout or self.timeout, connect=5)) as client:
@@ -84,7 +85,7 @@ class OpenAICompatibleLLM:
             "temperature": temperature,
             "max_tokens": max_tokens or self.max_tokens,
             **NO_THINKING,
-            **({"response_format": response_format} if response_format else {}),
+            **({"response_format": response_format, **STRAIGHT_TO_JSON} if response_format else {}),
         }
         gate = ThinkingGate()
         try:
@@ -115,6 +116,10 @@ class OpenAICompatibleLLM:
 # passes this to the model's chat template; other models ignore it). Any empty think block the
 # model still writes is dropped.
 NO_THINKING = {"chat_template_kwargs": {"enable_thinking": False}}
+# With a JSON schema llama-server still lets the model write its reasoning first, apart from the
+# answer, where nobody sees it. Read as plain text, the schema holds from the first word: an answer
+# marked in 17 seconds instead of 98.
+STRAIGHT_TO_JSON = {"reasoning_format": "none"}
 _THINK = re.compile(r"^\s*<think>.*?</think>\s*", re.S)
 
 
